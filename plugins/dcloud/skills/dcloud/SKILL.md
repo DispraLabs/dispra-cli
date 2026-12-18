@@ -103,3 +103,7 @@ anyone with deploy access can import into an environment.
 Docs: https://docs.dispralabs.com. To read them, fetch https://docs.dispralabs.com/llms.txt (every page with a summary) and
 the page's markdown by adding `.md` to its address (e.g. https://docs.dispralabs.com/guides/install-the-cli.md). The developer API
 spec is https://docs.dispralabs.com/openapi.json.
+
+Keeping dcloud current: `dcloud upgrade --check --json` answers `{current, latest, update_available}`. `dcloud upgrade` (or
+`dcloud upgrade <version>`) installs it; a Homebrew install answers `homebrew_install` with `brew upgrade dcloud` to run instead.
+A failed call carries `request_id`: pass it on when the person contacts support. `DCLOUD_DEBUG=1` prints one line per request.

@@ -188,6 +188,8 @@ Deploy loop:
    (the running service's log). Fix the cause, then deploy again.
 - Without ` + "`--no-follow`" + ` (or ` + "`--page`" + `), ` + "`dcloud logs`" + ` follows the live log and never returns.
 - How it runs: ` + "`dcloud metrics <service> --json`" + ` (CPU, memory and network per replica, requests, errors and p95 latency).
+- A failed call's ` + "`request_id`" + ` is in the refusal: give it to the person if they contact support. ` + "`DCLOUD_DEBUG=1`" + ` prints every request.
+- ` + "`dcloud upgrade --check --json`" + ` says whether a newer dcloud exists; upgrading is the person's call.
 
 Variables, domains and dcloud.yaml:
 - ` + "`dcloud vars --json`" + ` lists names, never values. ` + "`dcloud vars set K=V --service <service>`" + ` sets one; ` + "`dcloud redeploy <service>`" + ` applies it.

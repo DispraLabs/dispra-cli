@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"strconv"
@@ -49,7 +50,10 @@ func sshFlags(fs *flag.FlagSet) func(Env, []string) int {
 			if err != nil {
 				return a.refuse("console_unavailable", err.Error())
 			}
-			ws, resp, err := websocket.Dial(a.ctx, u, nil)
+			hdr := http.Header{}
+			a.cl.API.Apply(hdr)
+			hdr.Set("User-Agent", a.cl.API.UserAgent)
+			ws, resp, err := websocket.Dial(a.ctx, u, &websocket.DialOptions{HTTPHeader: hdr})
 			if err != nil {
 				msg := err.Error()
 				if resp != nil {

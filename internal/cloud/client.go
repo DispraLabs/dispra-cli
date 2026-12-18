@@ -155,14 +155,18 @@ func (c *Client) streamOnce(ctx context.Context, path, lastID string, fn func(Ev
 	req.Header.Set("Authorization", "Bearer "+tok)
 	req.Header.Set("Accept", "text/event-stream")
 	req.Header.Set("User-Agent", c.API.UserAgent)
+	c.API.Apply(req.Header)
 	if lastID != "" {
 		req.Header.Set("Last-Event-ID", lastID)
 	}
+	started := time.Now()
 	resp, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
 	if err != nil {
+		c.API.DebugLine("GET", "/v1/cloud"+path, 0, time.Since(started), "", err)
 		return false, err
 	}
 	defer resp.Body.Close()
+	c.API.DebugLine("GET", "/v1/cloud"+path+" (stream)", resp.StatusCode, time.Since(started), resp.Header.Get("X-Request-Id"), nil)
 	if resp.StatusCode != 200 {
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
 		return false, api.ErrorFrom(resp, raw)

@@ -47,7 +47,7 @@ func open(env Env) (*App, error) {
 		if err != nil {
 			return nil, a.refuse("bad_api_url", err.Error())
 		}
-		c.UserAgent = fmt.Sprintf("dcloud/%s (agent=%s)", version, env.AgentName)
+		c = env.withRun(c)
 		a.key = true
 		a.cl = &cloud.Client{API: c, Key: true, Bearer: func(context.Context, string) (string, error) { return tok, nil }}
 		return a, nil
@@ -105,7 +105,15 @@ func (a *App) apiFail(err error) error {
 			}
 			return fail(a.P.Refuse(out.Refusal{Status: "login_required", Code: firstNonEmpty(ae.Code, "unauthorized"), Message: msg, Action: "login"}))
 		}
-		return fail(a.P.Refuse(out.Refusal{Status: "refused", Code: firstNonEmpty(ae.Code, "api_error"), Message: msg}))
+		r := out.Refusal{Status: "refused", Code: firstNonEmpty(ae.Code, "api_error"), Message: msg}
+		if ae.RequestID != "" {
+			// the server's records of this call are filed under it: what support asks for
+			r.Extra = map[string]any{"request_id": ae.RequestID}
+			if !a.JSON && ae.Status >= 500 {
+				r.Action = "request id " + ae.RequestID + " (quote it if you contact support)"
+			}
+		}
+		return fail(a.P.Refuse(r))
 	case errors.Is(err, context.Canceled):
 		return fail(a.P.Refuse(out.Refusal{Status: "refused", Code: "interrupted", Message: "Interrupted."}))
 	}

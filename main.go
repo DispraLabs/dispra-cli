@@ -4,10 +4,13 @@
 package main
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"sort"
 	"strings"
@@ -49,6 +52,34 @@ type Env struct {
 	AgentName string
 	Getenv    func(string) string
 	Client    func() (api.Client, error) // the API host (sessions), with User-Agent set
+	// RunHeader is this run's X-Trace-Id and X-Flow (cli.<command>:<key>), sent on every request so the server's records of one run
+	// form one flow. Debug is stderr when DCLOUD_DEBUG is set.
+	RunHeader http.Header
+	Debug     io.Writer
+}
+
+// newRunHeader names one dcloud run for the server's logs: a fresh trace id and the flow cli.<command>:<key>.
+func newRunHeader(cmd string) http.Header {
+	h := http.Header{}
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	h.Set("X-Trace-Id", hex.EncodeToString(b))
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+	k := make([]byte, 12)
+	_, _ = rand.Read(k)
+	for i := range k {
+		k[i] = alphabet[int(k[i])%len(alphabet)]
+	}
+	h.Set("X-Flow", "cli."+cmd+":"+string(k))
+	return h
+}
+
+// withRun is a client of this run: its User-Agent, run headers and debug output.
+func (env Env) withRun(c api.Client) api.Client {
+	c.UserAgent = fmt.Sprintf("dcloud/%s (agent=%s)", version, env.AgentName)
+	c.Header = env.RunHeader
+	c.Debug = env.Debug
+	return c
 }
 
 // isTTY: /dev/null is a character device but not a terminal, so use x/term.
@@ -67,6 +98,7 @@ var commands map[string]command
 
 func init() {
 	commands = map[string]command{
+		"upgrade": {"upgrade [version] [--check]", "install the latest dcloud (or the version given)", upgradeFlags},
 		"version": {"version", "print the version", func(*flag.FlagSet) func(Env, []string) int {
 			return func(env Env, _ []string) int { return printVersion(env.P) }
 		}},
@@ -176,13 +208,20 @@ func runWith(args []string, stdout, stderr io.Writer, stdin io.Reader, getenv fu
 	env := Env{Common: c, Stdin: stdin, Getenv: getenv}
 	env.P = out.Printer{JSON: env.JSON, Out: stdout, Err: stderr}
 	env.AgentMode, env.AgentName = agent.Detect(getenv, tty)
+	env.RunHeader = newRunHeader(name)
+	if getenv("DCLOUD_DEBUG") != "" {
+		env.Debug = stderr
+		fmt.Fprintf(stderr, "dcloud: %s %s, run %s trace_id=%s\n", version, name, env.RunHeader.Get("X-Flow"), env.RunHeader.Get("X-Trace-Id"))
+	}
 	env.Client = func() (api.Client, error) {
 		base := firstNonEmpty(getenv("DCLOUD_API_URL"), getenv("DISPRA_API_URL"), defaultAPI)
 		cl, err := api.New(base)
-		cl.UserAgent = fmt.Sprintf("dcloud/%s (agent=%s)", version, env.AgentName)
-		return cl, err
+		return env.withRun(cl), err
 	}
-	return runFn(env, positional)
+	wait := updateNotice(env, name, stderr)
+	code := runFn(env, positional)
+	wait()
+	return code
 }
 
 // parseInterspersed lets flags come after positional arguments (dcloud logs api -n 50), as people type them.
