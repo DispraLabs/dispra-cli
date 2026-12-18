@@ -165,9 +165,9 @@ func (a *App) target() error {
 	if err != nil {
 		return err
 	}
-	if want == "" {
+	if want == "" { // the environment named production, else the first one
 		for _, e := range envs {
-			if e.Production {
+			if e.Name == "production" {
 				want = e.Env
 			}
 		}
@@ -191,7 +191,6 @@ func (a *App) target() error {
 type environment struct {
 	Env          string `json:"env"`
 	Name         string `json:"name"`
-	Production   bool   `json:"is_production"`
 	ServiceCount int    `json:"service_count"`
 	Status       string `json:"status"`
 }

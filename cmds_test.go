@@ -25,7 +25,7 @@ type fakeAPI struct {
 
 func newFakeAPI(t *testing.T) *fakeAPI {
 	f := &fakeAPI{bodies: map[string][]any{}, routes: map[string]any{
-		"GET /v1/cloud/projects/prj_1/environments": map[string]any{"environments": []any{map[string]any{"env": "env_1", "name": "production", "is_production": true}}},
+		"GET /v1/cloud/projects/prj_1/environments": map[string]any{"environments": []any{map[string]any{"env": "env_1", "name": "production"}}},
 		"GET /v1/cloud/environments/env_1/services": map[string]any{"services": []any{map[string]any{"svc": "svc_1", "name": "api"}}},
 	}}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
