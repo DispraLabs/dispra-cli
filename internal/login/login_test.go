@@ -276,7 +276,9 @@ func TestLoginSavesCredential(t *testing.T) {
 
 func TestLoginDenied(t *testing.T) {
 	f := newFake(t)
-	f.tokenFn = func(n int, w http.ResponseWriter) { jsonOut(w, 400, map[string]any{"data": nil, "code": "SIGN_IN_DENIED", "message": "Denied.", "metadata": map[string]any{}}) }
+	f.tokenFn = func(n int, w http.ResponseWriter) {
+		jsonOut(w, 400, map[string]any{"data": nil, "code": "SIGN_IN_DENIED", "message": "Denied.", "metadata": map[string]any{}})
+	}
 	code, ls := run(t, f, newMem(), Options{})
 	if code != 1 || ls[len(ls)-1]["code"] != "ACCESS_DENIED" {
 		t.Fatalf("%d %v", code, ls)
@@ -285,7 +287,9 @@ func TestLoginDenied(t *testing.T) {
 
 func TestLoginExpired(t *testing.T) {
 	f := newFake(t)
-	f.tokenFn = func(n int, w http.ResponseWriter) { jsonOut(w, 400, map[string]any{"data": nil, "code": "DEVICE_CODE_EXPIRED", "message": "Expired.", "metadata": map[string]any{}}) }
+	f.tokenFn = func(n int, w http.ResponseWriter) {
+		jsonOut(w, 400, map[string]any{"data": nil, "code": "DEVICE_CODE_EXPIRED", "message": "Expired.", "metadata": map[string]any{}})
+	}
 	code, ls := run(t, f, newMem(), Options{})
 	last := ls[len(ls)-1]
 	if code != 2 || last["status"] != "login_required" {
@@ -297,7 +301,9 @@ func TestLoginDeniedClearsPending(t *testing.T) {
 	f := newFake(t)
 	dir, st := t.TempDir(), newMem()
 	run(t, f, st, Options{Agent: true, Dir: dir})
-	f.tokenFn = func(n int, w http.ResponseWriter) { jsonOut(w, 400, map[string]any{"data": nil, "code": "SIGN_IN_DENIED", "message": "Denied.", "metadata": map[string]any{}}) }
+	f.tokenFn = func(n int, w http.ResponseWriter) {
+		jsonOut(w, 400, map[string]any{"data": nil, "code": "SIGN_IN_DENIED", "message": "Denied.", "metadata": map[string]any{}})
+	}
 	code, _ := run(t, f, st, Options{Agent: true, Dir: dir, Wait: time.Second})
 	if code != 1 {
 		t.Fatal(code)
