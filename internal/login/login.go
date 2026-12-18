@@ -126,17 +126,17 @@ func poll(ctx context.Context, p out.Printer, c api.Client, s creds.Store, o Opt
 		switch {
 		case err == nil:
 			return finish(ctx, p, s, o, pg, t)
-		case errors.As(err, &ae) && ae.Code == "access_denied":
+		case errors.As(err, &ae) && ae.Code == "SIGN_IN_DENIED":
 			clearPending(o.Dir)
 			return p.Refuse(out.Refusal{Status: "refused", Code: "access_denied", Message: "Login was denied."})
-		case errors.As(err, &ae) && ae.Code == "expired_token":
+		case errors.As(err, &ae) && ae.Code == "DEVICE_CODE_EXPIRED":
 			clearPending(o.Dir)
 			return p.Refuse(loginRequired("The login link expired. Run `dcloud login` again."))
 		case errors.As(err, &ae) && ae.Status == 429:
 			if ae.RetryAfter > 0 {
 				wait = ae.RetryAfter
 			}
-		case errors.As(err, &ae) && ae.Code == "authorization_pending":
+		case errors.As(err, &ae) && ae.Code == "AUTHORIZATION_PENDING":
 		default:
 			return p.Refuse(out.Refusal{Status: "refused", Code: "login_poll_failed", Message: err.Error()})
 		}

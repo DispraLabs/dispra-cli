@@ -83,7 +83,7 @@ func jsonOut(w http.ResponseWriter, code int, v any) {
 }
 
 func pendingResp(w http.ResponseWriter) {
-	jsonOut(w, 400, map[string]any{"error": "authorization_pending"})
+	jsonOut(w, 400, map[string]any{"data": nil, "code": "AUTHORIZATION_PENDING", "message": "Waiting.", "metadata": map[string]any{}})
 }
 
 func newFake(t *testing.T) *fake {
@@ -237,7 +237,7 @@ func TestLoginPoll429(t *testing.T) {
 		switch n {
 		case 1:
 			w.Header().Set("Retry-After", "2")
-			jsonOut(w, 429, map[string]any{"error": map[string]any{"code": "rate_limited"}})
+			jsonOut(w, 429, map[string]any{"data": nil, "code": "RATE_LIMITED", "message": "Slow down.", "metadata": map[string]any{}})
 		default:
 			jsonOut(w, 200, map[string]any{"data": tokens("r1")})
 		}
@@ -276,7 +276,7 @@ func TestLoginSavesCredential(t *testing.T) {
 
 func TestLoginDenied(t *testing.T) {
 	f := newFake(t)
-	f.tokenFn = func(n int, w http.ResponseWriter) { jsonOut(w, 400, map[string]any{"error": "access_denied"}) }
+	f.tokenFn = func(n int, w http.ResponseWriter) { jsonOut(w, 400, map[string]any{"data": nil, "code": "SIGN_IN_DENIED", "message": "Denied.", "metadata": map[string]any{}}) }
 	code, ls := run(t, f, newMem(), Options{})
 	if code != 1 || ls[len(ls)-1]["code"] != "ACCESS_DENIED" {
 		t.Fatalf("%d %v", code, ls)
@@ -285,7 +285,7 @@ func TestLoginDenied(t *testing.T) {
 
 func TestLoginExpired(t *testing.T) {
 	f := newFake(t)
-	f.tokenFn = func(n int, w http.ResponseWriter) { jsonOut(w, 400, map[string]any{"error": "expired_token"}) }
+	f.tokenFn = func(n int, w http.ResponseWriter) { jsonOut(w, 400, map[string]any{"data": nil, "code": "DEVICE_CODE_EXPIRED", "message": "Expired.", "metadata": map[string]any{}}) }
 	code, ls := run(t, f, newMem(), Options{})
 	last := ls[len(ls)-1]
 	if code != 2 || last["status"] != "login_required" {
@@ -297,7 +297,7 @@ func TestLoginDeniedClearsPending(t *testing.T) {
 	f := newFake(t)
 	dir, st := t.TempDir(), newMem()
 	run(t, f, st, Options{Agent: true, Dir: dir})
-	f.tokenFn = func(n int, w http.ResponseWriter) { jsonOut(w, 400, map[string]any{"error": "access_denied"}) }
+	f.tokenFn = func(n int, w http.ResponseWriter) { jsonOut(w, 400, map[string]any{"data": nil, "code": "SIGN_IN_DENIED", "message": "Denied.", "metadata": map[string]any{}}) }
 	code, _ := run(t, f, st, Options{Agent: true, Dir: dir, Wait: time.Second})
 	if code != 1 {
 		t.Fatal(code)
@@ -366,7 +366,7 @@ func TestWhoamiNoCredential(t *testing.T) {
 func TestWhoamiRefreshFails(t *testing.T) {
 	f := newFake(t)
 	f.refresh = func(w http.ResponseWriter) {
-		jsonOut(w, 401, map[string]any{"error": map[string]any{"code": "unauthorized"}})
+		jsonOut(w, 401, map[string]any{"data": nil, "code": "AUTH_REQUIRED", "message": "Sign in.", "metadata": map[string]any{}})
 	}
 	st := newMem()
 	seed(f, st, -time.Hour)
@@ -387,7 +387,7 @@ func TestWhoamiAsksServer(t *testing.T) {
 	f.members = func(w http.ResponseWriter, r *http.Request) {
 		if rejected {
 			rejected = false
-			jsonOut(w, 401, map[string]any{"error": map[string]any{"code": "unauthorized"}})
+			jsonOut(w, 401, map[string]any{"data": nil, "code": "AUTH_REQUIRED", "message": "Sign in.", "metadata": map[string]any{}})
 			return
 		}
 		jsonOut(w, 200, map[string]any{"data": map[string]any{"members": []map[string]any{
@@ -408,10 +408,10 @@ func TestWhoamiAsksServer(t *testing.T) {
 	st2 := newMem()
 	seed(f2, st2, time.Hour)
 	f2.members = func(w http.ResponseWriter, r *http.Request) {
-		jsonOut(w, 401, map[string]any{"error": map[string]any{"code": "unauthorized"}})
+		jsonOut(w, 401, map[string]any{"data": nil, "code": "AUTH_REQUIRED", "message": "Sign in.", "metadata": map[string]any{}})
 	}
 	f2.refresh = func(w http.ResponseWriter) {
-		jsonOut(w, 401, map[string]any{"error": map[string]any{"code": "unauthorized"}})
+		jsonOut(w, 401, map[string]any{"data": nil, "code": "AUTH_REQUIRED", "message": "Sign in.", "metadata": map[string]any{}})
 	}
 	code, ls = whoami(t, f2, st2)
 	if code != 2 || ls[0]["status"] != "login_required" {

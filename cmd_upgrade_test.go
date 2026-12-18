@@ -182,7 +182,7 @@ func TestRunHeadersAndDebugLine(t *testing.T) {
 		got = r.Header.Clone()
 		w.Header().Set("X-Request-Id", "req123")
 		w.WriteHeader(500)
-		w.Write([]byte(`{"error":{"code":"internal_error","message":"boom"}}`))
+		w.Write([]byte(`{"data":null,"code":"INTERNAL_ERROR","message":"boom","metadata":{}}`))
 	}))
 	defer srv.Close()
 	var dbg bytes.Buffer
