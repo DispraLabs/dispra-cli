@@ -151,7 +151,7 @@ func TestAgentsRefusesABrokenBlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, out, _ := agentsRun(t, d, "agents", "--json")
-	if code != 1 || !strings.Contains(out, `"code":"write_failed"`) {
+	if code != 1 || !strings.Contains(out, `"code":"WRITE_FAILED"`) {
 		t.Fatalf("%d %q", code, out)
 	}
 	if read(t, filepath.Join(d, "AGENTS.md")) != broken {

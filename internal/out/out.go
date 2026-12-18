@@ -7,11 +7,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 )
 
 type Refusal struct {
 	Status    string `json:"status"` // refused | action_required | login_required
-	Code      string `json:"code"`
+	Code      string `json:"code"`   // printed in UPPER_SNAKE, like the API's business codes
 	Message   string `json:"message"`
 	Action    string `json:"action"`
 	ActionURL string `json:"action_url"`
@@ -52,6 +53,7 @@ func (p Printer) Result(v any) {
 // Refuse writes the refusal and returns the exit code: 2 when the person must
 // act (action_required, login_required), 1 otherwise.
 func (p Printer) Refuse(r Refusal) int {
+	r.Code = strings.ToUpper(r.Code)
 	if p.JSON {
 		b, _ := json.Marshal(r)
 		m := map[string]any{}

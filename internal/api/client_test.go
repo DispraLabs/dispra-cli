@@ -91,3 +91,45 @@ func TestClientDoesNotFollowRedirect(t *testing.T) {
 	default:
 	}
 }
+
+type pageOut struct {
+	Items []int `json:"items"`
+	Next  string
+}
+
+func (p *pageOut) SetMetadata(m Metadata) {
+	if m.Pagination != nil {
+		p.Next = m.Pagination.NextCursor
+	}
+}
+
+func TestClientReadsTheResponseEnvelope(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/page":
+			w.Write([]byte(`{"data":{"items":[1,2]},"code":"ITEMS_LISTED","message":"Listed.","metadata":{"request_id":"req_1","pagination":{"next_cursor":"c2","has_more":true}}}`))
+		case "/missing":
+			w.WriteHeader(404)
+			w.Write([]byte(`{"data":null,"code":"DEPLOYMENT_NOT_FOUND","message":"No such deployment.","metadata":{"request_id":"req_2"}}`))
+		case "/invalid":
+			w.WriteHeader(400)
+			w.Write([]byte(`{"data":null,"code":"VALIDATION_FAILED","message":"m","metadata":{"request_id":"req_3","details":[{"field":"name"}]}}`))
+		}
+	}))
+	defer srv.Close()
+	c, _ := New(srv.URL)
+	var p pageOut
+	if err := c.Do(context.Background(), "GET", "/page", nil, &p, ""); err != nil || len(p.Items) != 2 || p.Next != "c2" {
+		t.Fatalf("%v %+v", err, p)
+	}
+	var ae *Error
+	err := c.Do(context.Background(), "GET", "/missing", nil, &p, "")
+	if !errors.As(err, &ae) || ae.Status != 404 || ae.Code != "DEPLOYMENT_NOT_FOUND" || ae.Message != "No such deployment." || ae.RequestID != "req_2" || ae.Data != nil {
+		t.Fatalf("%v %+v", err, ae)
+	}
+	err = c.Do(context.Background(), "GET", "/invalid", nil, nil, "")
+	if !errors.As(err, &ae) || ae.Code != "VALIDATION_FAILED" || string(ae.Details) != `[{"field":"name"}]` {
+		t.Fatalf("%v %+v", err, ae)
+	}
+}

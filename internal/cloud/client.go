@@ -78,7 +78,7 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 				return err
 			}
 			continue
-		case (ae.Status == 429 || ae.Status >= 500 || ae.Code == "request_in_progress") && attempt < retries:
+		case (ae.Status == 429 || ae.Status >= 500 || ae.Code == "REQUEST_IN_PROGRESS") && attempt < retries:
 			wait := ae.RetryAfter
 			if wait <= 0 {
 				wait = time.Duration(1<<attempt) * time.Second

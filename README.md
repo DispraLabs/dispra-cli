@@ -71,7 +71,7 @@ From a terminal: `claude plugin marketplace add DispraLabs/dispra-cli && claude 
 
 - `--json` / `--yes` work before or after the subcommand.
 - With `--json`: one JSON object per line on stdout; human text on stderr.
-- Refusals: `{"status":"refused|action_required|login_required","code","message","action","action_url"}`.
+- Refusals: `{"status":"refused|action_required|login_required","code","message","action","action_url"}`. `code` is UPPER_SNAKE: the API's business code (`DEPLOYMENT_NOT_FOUND`, `KEY_INVALID`) when the API refused, or dcloud's own (`CONFIRMATION_REQUIRED`).
 - Exit codes: 0 done, 1 error, 2 the person must act.
 - Agent mode (never prompts, never long-polls): `CLAUDECODE=1`, `DCLOUD_AGENT=1` (or `DISPRA_AGENT=1`), or stdin not a terminal.
   `--yes` does not turn it on.

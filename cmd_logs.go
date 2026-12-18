@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/DispraLabs/dispra-cli/internal/api"
 	"github.com/DispraLabs/dispra-cli/internal/cloud"
 )
 
@@ -25,7 +26,13 @@ type logLine struct {
 
 type logPage struct {
 	Items      []logLine `json:"items"`
-	NextCursor string    `json:"next_cursor,omitempty"`
+	NextCursor string    `json:"next_cursor,omitempty"` // from the answer's metadata.pagination; dcloud --json prints it here
+}
+
+func (p *logPage) SetMetadata(m api.Metadata) {
+	if m.Pagination != nil {
+		p.NextCursor = m.Pagination.NextCursor
+	}
 }
 
 // streamLine is the data of a stream's "line" event.

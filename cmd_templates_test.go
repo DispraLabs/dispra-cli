@@ -101,7 +101,7 @@ func TestImportAsksThenImports(t *testing.T) {
 
 	// --json without --yes: one refusal carrying the plan, exit 2, nothing imported
 	code, out, _ := f.dcloud(t, "--json", "import", "uptime-kit")
-	if code != 2 || strings.Count(out, "\n") != 1 || !strings.Contains(out, `"confirmation_required"`) || !strings.Contains(out, `"api-2"`) || len(f.called(run+"?")) != 0 {
+	if code != 2 || strings.Count(out, "\n") != 1 || !strings.Contains(out, `"CONFIRMATION_REQUIRED"`) || !strings.Contains(out, `"api-2"`) || len(f.called(run+"?")) != 0 {
 		t.Fatalf("without --yes: exit %d %q", code, out)
 	}
 	var ref map[string]any
@@ -145,7 +145,7 @@ func TestImportRefusedPlan(t *testing.T) {
 	plan["refusals"] = []any{map[string]any{"code": "unpublished", "message": "this template was unpublished: it can no longer be imported"}}
 	f.on("POST /v1/cloud/environments/env_1/template-imports/preview", plan)
 	code, out, _ := f.dcloud(t, "--json", "--yes", "import", "uptime-kit")
-	if code != 1 || !strings.Contains(out, `"import_refused"`) || !strings.Contains(out, "can no longer be imported") || !strings.Contains(out, `"plan"`) {
+	if code != 1 || !strings.Contains(out, `"IMPORT_REFUSED"`) || !strings.Contains(out, "can no longer be imported") || !strings.Contains(out, `"plan"`) {
 		t.Fatalf("exit %d %q", code, out)
 	}
 	if len(f.called("POST /v1/cloud/environments/env_1/template-imports?")) != 0 {

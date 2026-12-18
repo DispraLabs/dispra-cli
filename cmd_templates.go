@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/DispraLabs/dispra-cli/internal/api"
 	"github.com/DispraLabs/dispra-cli/internal/out"
 )
 
@@ -120,6 +121,22 @@ type importPlan struct {
 }
 
 // decodeBoth reads an answer as its typed form (to show it) and as it came (to pass it on with --json, new fields included).
+// pagedRaw is a list page's data as it came, and its next cursor (metadata.pagination).
+type pagedRaw struct {
+	data json.RawMessage
+	next string
+}
+
+func (p *pagedRaw) UnmarshalJSON(b []byte) error {
+	p.data = append(json.RawMessage(nil), b...)
+	return nil
+}
+func (p *pagedRaw) SetMetadata(m api.Metadata) {
+	if m.Pagination != nil {
+		p.next = m.Pagination.NextCursor
+	}
+}
+
 func decodeBoth(raw json.RawMessage, typed any) map[string]any {
 	_ = json.Unmarshal(raw, typed)
 	m := map[string]any{}
@@ -161,7 +178,7 @@ func templatesFlags(fs *flag.FlagSet) func(Env, []string) int {
 			if len(q) > 0 {
 				path += "?" + q.Encode()
 			}
-			var raw json.RawMessage
+			var raw pagedRaw
 			if err := a.get(path, &raw); err != nil {
 				return err
 			}
@@ -169,7 +186,9 @@ func templatesFlags(fs *flag.FlagSet) func(Env, []string) int {
 				Templates  []listing `json:"templates"`
 				NextCursor string    `json:"next_cursor"`
 			}
-			m := decodeBoth(raw, &res)
+			m := decodeBoth(raw.data, &res)
+			res.NextCursor = raw.next
+			m["next_cursor"] = raw.next
 			if a.JSON {
 				if m["templates"] == nil {
 					m["templates"] = []any{}

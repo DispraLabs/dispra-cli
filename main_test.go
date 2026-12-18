@@ -32,7 +32,7 @@ func TestDevNullIsNotTTY(t *testing.T) {
 
 func TestUsageErrors(t *testing.T) {
 	var o, e bytes.Buffer
-	if code := run([]string{"--json", "--bogus", "version"}, &o, &e); code != 1 || !strings.Contains(o.String(), `"code":"usage"`) {
+	if code := run([]string{"--json", "--bogus", "version"}, &o, &e); code != 1 || !strings.Contains(o.String(), `"code":"USAGE"`) {
 		t.Errorf("code=%d out=%q", code, o.String())
 	}
 	if code := run([]string{"version", "-h"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {

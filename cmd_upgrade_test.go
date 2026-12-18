@@ -171,7 +171,7 @@ func TestUpgradeCheckJSON(t *testing.T) {
 		t.Errorf("check not remembered: %+v", u)
 	}
 	o.Reset()
-	if code := cmdUpgrade(env, []string{"nope"}, false); code != 1 || !strings.Contains(o.String(), "invalid_version") {
+	if code := cmdUpgrade(env, []string{"nope"}, false); code != 1 || !strings.Contains(o.String(), "INVALID_VERSION") {
 		t.Errorf("bad version: %d %s", code, o.String())
 	}
 }

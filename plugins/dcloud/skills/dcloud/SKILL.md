@@ -25,7 +25,7 @@ Run `dcloud --version`. If the command is missing, install it (ask the person fi
 - Exit codes: `0` done, `1` error, `2` a person must act.
 - A refusal looks like `{"status":"refused|action_required|login_required","code":"...","message":"...","action":"...","action_url":"..."}`.
 - On exit `2`: show the person the `message` and the `action_url` (if any), and stop. Don't retry or work around it.
-- `code: confirmation_required` means the command changes something the person should approve (stop a service, delete
+- `code: CONFIRMATION_REQUIRED` means the command changes something the person should approve (stop a service, delete
   variables, apply dcloud.yaml, remove a domain). Tell them what will happen; add `--yes` only after they say yes.
 - dcloud never prompts when `CLAUDECODE=1` is set (Claude Code sets it), so it never hangs waiting for input.
 - `dcloud help` lists every command; `dcloud <command> -h` shows its flags.
@@ -84,10 +84,10 @@ anyone with deploy access can import into an environment.
 
 1. `dcloud templates <search words> --json` (or `--tag <tag>`) lists them; `dcloud template <slug> --json` shows what one
    creates and the variables you'll need to set; `dcloud template <slug> --docs` lists its docs, `--docs <path>` prints one.
-2. `dcloud import <slug> --json` answers the plan with `code: confirmation_required` (exit 2): the services and volumes it
+2. `dcloud import <slug> --json` answers the plan with `code: CONFIRMATION_REQUIRED` (exit 2): the services and volumes it
    creates (a taken name gets `-2`, `-3`...), groups merged into existing ones, shared variables it keeps, variables that need
    values, and warnings. Show it to the person; after they agree, run `dcloud import <slug> --yes --wait --json`, which imports
-   and follows every deployment until it is live or failed. A `code: import_refused` answer says why it can't be imported.
+   and follows every deployment until it is live or failed. A `code: IMPORT_REFUSED` answer says why it can't be imported.
 3. Set the variables that need values (`dcloud vars set KEY=value --service <service>`, or ask the person to set secrets), then
    `dcloud redeploy <service>`. Custom domains aren't copied and volumes start empty.
 4. `dcloud imports --json` lists the environment's past imports.

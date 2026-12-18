@@ -174,7 +174,7 @@ func TestLoginJSONPrintsLinkFirst(t *testing.T) {
 	f.tokenFn = func(n int, w http.ResponseWriter) { jsonOut(w, 200, map[string]any{"data": tokens("r1")}) }
 	_, ls := run(t, f, newMem(), Options{})
 	first := ls[0]
-	if first["status"] != "login_required" || first["code"] != "login_required" ||
+	if first["status"] != "login_required" || first["code"] != "LOGIN_REQUIRED" ||
 		first["message"] != "Open the link and allow this device." || first["action"] != "open_link" ||
 		first["action_url"] != "http://x/device?c=1" || first["user_code"] != "ABCD-1" || first["expires_in"] != float64(600) {
 		t.Fatalf("first line: %v", first)
@@ -278,7 +278,7 @@ func TestLoginDenied(t *testing.T) {
 	f := newFake(t)
 	f.tokenFn = func(n int, w http.ResponseWriter) { jsonOut(w, 400, map[string]any{"error": "access_denied"}) }
 	code, ls := run(t, f, newMem(), Options{})
-	if code != 1 || ls[len(ls)-1]["code"] != "access_denied" {
+	if code != 1 || ls[len(ls)-1]["code"] != "ACCESS_DENIED" {
 		t.Fatalf("%d %v", code, ls)
 	}
 }
@@ -491,7 +491,7 @@ func TestLoginSaveFailureClearsPending(t *testing.T) {
 		t.Fatal(code, ls)
 	}
 	code, ls = run(t, f, failSave{newMem()}, Options{Agent: true, Dir: dir, Wait: time.Second})
-	if code != 1 || ls[len(ls)-1]["code"] != "keychain_unavailable" {
+	if code != 1 || ls[len(ls)-1]["code"] != "KEYCHAIN_UNAVAILABLE" {
 		t.Fatalf("%d %v", code, ls)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "pending.json")); err == nil {

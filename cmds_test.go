@@ -52,11 +52,24 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
+		// the response envelope, as prethm-api writes it: a list page's next_cursor goes to metadata.pagination
+		md := map[string]any{"request_id": "req_test"}
 		if status >= 300 {
-			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": "not_found", "message": "no route " + key}, "data": data})
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": data, "code": "RESOURCE_NOT_FOUND", "message": "no route " + key, "metadata": md})
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+		if m, isMap := data.(map[string]any); isMap {
+			if c, has := m["next_cursor"]; has {
+				d := map[string]any{}
+				for k, v := range m {
+					if k != "next_cursor" {
+						d[k] = v
+					}
+				}
+				data, md["pagination"] = d, map[string]any{"next_cursor": c, "has_more": c != ""}
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": data, "code": "OK", "message": "Done.", "metadata": md})
 	}))
 	t.Cleanup(f.Close)
 	return f
@@ -333,7 +346,7 @@ func TestPlanApply(t *testing.T) {
 
 	// --json without --yes: one refusal that carries the plan; nothing applied
 	code, out, _ = f.dcloud(t, "--json", "apply", "-f", file)
-	if code != 2 || strings.Count(out, "\n") != 1 || !strings.Contains(out, `"confirmation_required"`) || !strings.Contains(out, `"pln_1"`) || len(f.called("POST /v1/cloud/environments/env_1/config/apply")) != 0 {
+	if code != 2 || strings.Count(out, "\n") != 1 || !strings.Contains(out, `"CONFIRMATION_REQUIRED"`) || !strings.Contains(out, `"pln_1"`) || len(f.called("POST /v1/cloud/environments/env_1/config/apply")) != 0 {
 		t.Fatalf("apply without --yes: exit %d %q", code, out)
 	}
 

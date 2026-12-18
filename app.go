@@ -103,9 +103,9 @@ func (a *App) apiFail(err error) error {
 			if a.key {
 				msg = "DCLOUD_TOKEN was refused: " + msg
 			}
-			return fail(a.P.Refuse(out.Refusal{Status: "login_required", Code: firstNonEmpty(ae.Code, "unauthorized"), Message: msg, Action: "login"}))
+			return fail(a.P.Refuse(out.Refusal{Status: "login_required", Code: firstNonEmpty(ae.Code, "AUTH_REQUIRED"), Message: msg, Action: "login"}))
 		}
-		r := out.Refusal{Status: "refused", Code: firstNonEmpty(ae.Code, "api_error"), Message: msg}
+		r := out.Refusal{Status: "refused", Code: firstNonEmpty(ae.Code, "API_ERROR"), Message: msg}
 		if ae.RequestID != "" {
 			// the server's records of this call are filed under it: what support asks for
 			r.Extra = map[string]any{"request_id": ae.RequestID}

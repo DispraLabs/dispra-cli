@@ -59,11 +59,9 @@ func sshFlags(fs *flag.FlagSet) func(Env, []string) int {
 				if resp != nil {
 					msg = fmt.Sprintf("the shell refused to open (%d)", resp.StatusCode)
 					if resp.Body != nil {
-						var body struct {
-							Error struct{ Code, Message string } `json:"error"`
-						}
-						if raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16)); json.Unmarshal(raw, &body) == nil && body.Error.Message != "" {
-							msg = body.Error.Message
+						var body struct{ Code, Message string } // the response envelope
+						if raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16)); json.Unmarshal(raw, &body) == nil && body.Message != "" {
+							msg = body.Message
 						}
 					}
 				}

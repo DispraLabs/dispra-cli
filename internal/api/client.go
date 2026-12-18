@@ -1,6 +1,9 @@
-// Package api is the HTTP client for prethm-api. Success is {"data": ...};
-// errors are {"error": {"code","message",...}} or, on the device poll
-// endpoint, {"error": "authorization_pending"} (a plain string).
+// Package api is the HTTP client for prethm-api. The cloud API answers every
+// call in one envelope, {"data", "code", "message", "metadata"}: code is a
+// business code (DEPLOYMENT_FOUND, DEPLOYMENT_NOT_FOUND), metadata has
+// request_id and, on a list page, pagination. The sign-in routes (/v1/auth/*)
+// answer {"data"} / {"error": {"code","message"}}, and the device poll the
+// RFC 8628 {"error": "authorization_pending"}; ErrorFrom reads all three.
 package api
 
 import (
@@ -58,12 +61,28 @@ func dash(s string) string {
 
 type Error struct {
 	Status     int
-	Code       string
+	Code       string // a business code: DEPLOYMENT_NOT_FOUND, KEY_INVALID, RATE_LIMITED ...
 	Message    string
 	RetryAfter time.Duration
 	Data       json.RawMessage // the "data" an error carries too (a stale plan's new plan, what an apply did before it failed)
-	RequestID  string          // the server's id for the request (X-Request-Id): support finds its records by it
+	RequestID  string          // the server's id for the request (metadata.request_id, X-Request-Id): support finds its records by it
+	Details    json.RawMessage // metadata.details: what a validation failure refused
 }
+
+// Metadata is the envelope's metadata.
+type Metadata struct {
+	RequestID  string      `json:"request_id"`
+	Pagination *Pagination `json:"pagination,omitempty"`
+}
+
+// Pagination is a list page's place: pass NextCursor as cursor for the next page ("" on the last one).
+type Pagination struct {
+	NextCursor string `json:"next_cursor"`
+	HasMore    bool   `json:"has_more"`
+}
+
+// MetadataReceiver is an out value that wants the answer's metadata too (a list page's cursor): Do calls SetMetadata after decoding data.
+type MetadataReceiver interface{ SetMetadata(Metadata) }
 
 func (e *Error) Error() string {
 	if e.Message == "" {
@@ -151,26 +170,51 @@ func (c Client) DoHeader(ctx context.Context, method, path string, body, out any
 		return nil
 	}
 	var env struct {
-		Data json.RawMessage `json:"data"`
+		Data     json.RawMessage `json:"data"`
+		Metadata Metadata        `json:"metadata"`
 	}
 	if err := json.Unmarshal(raw, &env); err != nil {
 		return fmt.Errorf("decode response: %w", err)
 	}
-	return json.Unmarshal(env.Data, out)
+	if err := json.Unmarshal(env.Data, out); err != nil {
+		return err
+	}
+	if mr, ok := out.(MetadataReceiver); ok {
+		mr.SetMetadata(env.Metadata)
+	}
+	return nil
 }
 
-// ErrorFrom reads an error answer: {"error": {"code","message"}, "data"?} or, on the device poll, {"error": "code"}.
+// ErrorFrom reads an error answer: the envelope {"data", "code", "message", "metadata"}, the sign-in routes' {"error": {"code",
+// "message"}, "data"?} or the device poll's {"error": "code"}.
 func ErrorFrom(resp *http.Response, raw []byte) *Error {
 	e := &Error{Status: resp.StatusCode, RequestID: resp.Header.Get("X-Request-Id")}
 	if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s > 0 {
 		e.RetryAfter = time.Duration(s) * time.Second
 	}
 	var env struct {
-		Error json.RawMessage `json:"error"`
-		Data  json.RawMessage `json:"data"`
+		Code     string          `json:"code"`
+		Message  string          `json:"message"`
+		Error    json.RawMessage `json:"error"`
+		Data     json.RawMessage `json:"data"`
+		Metadata struct {
+			RequestID string          `json:"request_id"`
+			Details   json.RawMessage `json:"details"`
+		} `json:"metadata"`
 	}
-	if json.Unmarshal(raw, &env) == nil && len(env.Error) > 0 {
+	if json.Unmarshal(raw, &env) != nil {
+		return e
+	}
+	if d := strings.TrimSpace(string(env.Data)); d != "" && d != "null" {
 		e.Data = env.Data
+	}
+	switch {
+	case env.Code != "":
+		e.Code, e.Message, e.Details = env.Code, env.Message, env.Metadata.Details
+		if env.Metadata.RequestID != "" {
+			e.RequestID = env.Metadata.RequestID
+		}
+	case len(env.Error) > 0:
 		var s string
 		var obj struct {
 			Code, Message string
