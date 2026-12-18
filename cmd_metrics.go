@@ -1,0 +1,143 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"net/url"
+	"sort"
+	"strconv"
+)
+
+// metricsFlags prints a service's metrics over a range: CPU, memory and network out per replica (the agents' one-minute usage windows) and
+// the service's traffic as its edges counted it (requests, errors, p50 and p95 latency). GET /v1/cloud/services/{svc}/metrics.
+func metricsFlags(fs *flag.FlagSet) func(Env, []string) int {
+	rng := fs.String("range", "1h", "1h, 3h, 24h, 7d or 30d")
+	return func(env Env, args []string) int {
+		return withTarget(env, func(a *App) error {
+			switch *rng {
+			case "1h", "3h", "24h", "7d", "30d":
+			default:
+				return a.refuse("invalid_range", "--range is 1h, 3h, 24h, 7d or 30d.")
+			}
+			svc, err := a.service(arg(args, 0))
+			if err != nil {
+				return err
+			}
+			var m metrics
+			if err := a.get("/services/"+esc(svc.Svc)+"/metrics?range="+url.QueryEscape(*rng), &m); err != nil {
+				return err
+			}
+			if a.JSON {
+				a.P.Result(m)
+				return nil
+			}
+			printMetrics(a, svc.Name, *rng, m)
+			return nil
+		})
+	}
+}
+
+type metricPoint struct {
+	T               string  `json:"t"`
+	Replicas        int     `json:"replicas,omitempty"`
+	CPUMillis       float64 `json:"cpu_millis"`
+	MemoryBytes     int64   `json:"memory_bytes"`
+	MemoryPeakBytes int64   `json:"memory_peak_bytes"`
+	EgressBps       float64 `json:"egress_bps,omitempty"`
+}
+
+type requestSummary struct {
+	Requests   int64 `json:"requests"`
+	App5xx     int64 `json:"app_5xx"`
+	EdgeFailed int64 `json:"edge_failed"`
+	P50ms      *int  `json:"p50_ms,omitempty"`
+	P95ms      *int  `json:"p95_ms,omitempty"`
+}
+
+type metrics struct {
+	Range  string `json:"range"`
+	StepS  int    `json:"step_s"`
+	Since  string `json:"since"`
+	Limits struct {
+		CPUMillis int `json:"cpu_millis"`
+		MemoryMB  int `json:"memory_mb"`
+		DiskMB    int `json:"disk_mb"`
+	} `json:"limits"`
+	Series   []metricPoint `json:"series"`
+	Replicas []struct {
+		Node   string       `json:"node"`
+		Slot   int          `json:"slot"`
+		Dep    string       `json:"dep"`
+		Cell   string       `json:"cell"`
+		State  string       `json:"state"`
+		Since  string       `json:"since"`
+		Latest *metricPoint `json:"latest"`
+	} `json:"replicas"`
+	Disk *struct {
+		UsedBytes int64 `json:"used_bytes"`
+		SizeBytes int64 `json:"size_bytes"`
+	} `json:"disk"`
+	Requests *struct {
+		Series  []map[string]any `json:"series"`
+		Summary requestSummary   `json:"summary"`
+	} `json:"requests,omitempty"`
+}
+
+func printMetrics(a *App, name, rng string, m metrics) {
+	memLimit := int64(m.Limits.MemoryMB) << 20
+	var peak int64
+	for _, p := range m.Series {
+		if p.MemoryPeakBytes > peak {
+			peak = p.MemoryPeakBytes
+		}
+	}
+	rows := [][]string{}
+	if len(m.Series) > 0 {
+		last := m.Series[len(m.Series)-1]
+		rows = append(rows, []string{"CPU (newest minute, avg per replica)", fmt.Sprintf("%.0fm", last.CPUMillis) + ofLimit(last.CPUMillis, float64(m.Limits.CPUMillis), fmt.Sprintf("%dm", m.Limits.CPUMillis))})
+		rows = append(rows, []string{"Memory (peak in range)", human(peak) + ofLimit(float64(peak), float64(memLimit), human(memLimit))})
+		rows = append(rows, []string{"Network out (newest minute)", human(int64(last.EgressBps)) + "/s"})
+	}
+	if m.Disk != nil {
+		rows = append(rows, []string{"Disk", human(m.Disk.UsedBytes) + ofLimit(float64(m.Disk.UsedBytes), float64(m.Disk.SizeBytes), human(m.Disk.SizeBytes))})
+	}
+	if r := m.Requests; r != nil {
+		s := r.Summary
+		secs := float64(max(1, len(r.Series)) * max(1, m.StepS))
+		rows = append(rows, []string{"Requests", fmt.Sprintf("%d (%.1f/s)", s.Requests, float64(s.Requests)/secs)})
+		if s.Requests > 0 {
+			rows = append(rows, []string{"Errors", fmt.Sprintf("%.2f%% (%d app 5xx, %d at the edge)", 100*float64(s.App5xx+s.EdgeFailed)/float64(s.Requests), s.App5xx, s.EdgeFailed)})
+		}
+		if s.P95ms != nil && s.P50ms != nil {
+			rows = append(rows, []string{"Latency", fmt.Sprintf("p50 %d ms, p95 %d ms", *s.P50ms, *s.P95ms)})
+		}
+	}
+	a.say("%s, last %s:", name, rng)
+	if len(rows) == 0 {
+		a.say("Nothing was reported in this range: numbers appear a minute after the service runs.")
+		return
+	}
+	a.table([]string{"METRIC", "VALUE"}, rows)
+	if len(m.Replicas) == 0 {
+		return
+	}
+	sort.SliceStable(m.Replicas, func(i, j int) bool { return m.Replicas[i].Slot < m.Replicas[j].Slot })
+	reps := [][]string{}
+	for _, r := range m.Replicas {
+		cpu, mem := "-", "-"
+		if r.Latest != nil {
+			cpu, mem = fmt.Sprintf("%.0fm", r.Latest.CPUMillis), human(r.Latest.MemoryBytes)
+		}
+		reps = append(reps, []string{strconv.Itoa(r.Slot), r.Cell, r.Node, dash(r.State), cpu, mem})
+	}
+	fmt.Fprintln(a.stdout())
+	a.table([]string{"REPLICA", "CELL", "NODE", "STATE", "CPU", "MEMORY"}, reps)
+}
+
+// ofLimit is " (41% of 1000m)", or nothing when there is no limit.
+func ofLimit(v, limit float64, limitText string) string {
+	if limit <= 0 {
+		return ""
+	}
+	return fmt.Sprintf(" (%.0f%% of %s)", 100*v/limit, limitText)
+}

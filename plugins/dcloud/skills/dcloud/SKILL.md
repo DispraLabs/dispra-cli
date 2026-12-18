@@ -59,6 +59,9 @@ Check with `dcloud status --json`: it answers the services, or a refusal that sa
 
 `dcloud logs` without `--no-follow`, `--page` or `--build` follows the live log forever: don't run it that way.
 
+Is it healthy and how busy is it: `dcloud metrics <service> [--range 1h|3h|24h|7d|30d] --json` gives CPU, memory and network per
+replica against its limits, and the requests, errors and p50/p95 latency the edges counted.
+
 Other deployment commands: `dcloud redeploy <service>` (the live build again, for new variables), `dcloud restart <service>`,
 `dcloud rollback <service> [dep_...]` (to the one before by default).
 

@@ -89,6 +89,7 @@ func init() {
 		"scale":        {"scale <service> [--cpu 1000m] [--memory 1Gi] [--disk 2Gi] [--replicas N]", "change its size per replica and replicas", scaleFlags},
 		"logs":         {"logs [service] [-n 100] [--no-follow] [--build [dep_...]] [--page] [--limit N] [--cursor c] [--search text]", "read and follow logs", logsFlags},
 		"ssh":          {"ssh <service> [--replica N]", "a shell in a running replica", sshFlags},
+		"metrics":      {"metrics [service] [--range 1h]", "CPU, memory, traffic and latency over a range", metricsFlags},
 		"vars":         {"vars [list|set K=V...|unset K...|import .env|pull [file]] [--service s]", "variables (the environment's, or a service's)", varsFlags},
 		"volumes":      {"volumes", "the environment's volumes", noFlags(cmdVolumes)},
 		"volume":       {"volume create <name> --size 10Gi | attach <name> <service> <path> | backup <name> | restore <name> <bkp_...>", "manage a volume", volumeFlags},
