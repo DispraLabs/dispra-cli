@@ -399,3 +399,40 @@ func TestTargetFromFile(t *testing.T) {
 		t.Fatalf("a file without them leaves the link to decide: %+v", e.Common)
 	}
 }
+
+func TestScaleAutoscale(t *testing.T) {
+	f := newFakeAPI(t)
+	f.on("GET /v1/cloud/services/svc_1/settings", map[string]any{"generation": "7", "cpu_millis": "500", "memory_mb": "1024", "disk_mb": "1024", "replicas": 2,
+		"autoscale_enabled": true, "autoscale_up_pct": 85, "autoscale_down_pct": 50, "autoscale_min_mb": 256, "autoscale_max_mb": 1024})
+	f.on("PATCH /v1/cloud/services/svc_1/settings", map[string]any{"generation": 8, "apply": "applied_now"})
+	// no flag: what is in force
+	code, out, errOut := f.dcloud(t, "scale", "api")
+	if code != 0 || !strings.Contains(out+errOut, "Memory autoscaling: on, 256 MB to 1024 MB") || !strings.Contains(out+errOut, "Scale up at 85%") || !strings.Contains(out+errOut, "Scale down at 50%") {
+		t.Fatalf("show: %d %q %q", code, out, errOut)
+	}
+	if len(f.called("PATCH")) != 0 {
+		t.Fatal("showing changed something")
+	}
+	// refused before any request: empty, below 0, 100 and above, not whole, down not below up, a bad switch, too little memory
+	for _, bad := range [][]string{{"--scale-up-at", ""}, {"--scale-up-at=-1"}, {"--scale-up-at", "100"}, {"--scale-down-at", "50.5"}, {"--scale-down-at", "90"},
+		{"--scale-up-at", "40", "--scale-down-at", "40"}, {"--autoscale", "maybe"}, {"--min-memory", "128Mi"}, {"--memory", "64Mi"}} {
+		if code, out, errOut := f.dcloud(t, append([]string{"scale", "api"}, bad...)...); code == 0 {
+			t.Errorf("%v: exit 0 %q %q", bad, out, errOut)
+		}
+	}
+	if len(f.called("PATCH")) != 0 {
+		t.Fatal("a refused flag was sent")
+	}
+	code, _, errOut = f.dcloud(t, "scale", "api", "--scale-up-at", "99%", "--scale-down-at", "0", "--min-memory", "512Mi", "--autoscale", "off")
+	if code != 0 {
+		t.Fatalf("set: %d %s", code, errOut)
+	}
+	b := f.body(t, "PATCH /v1/cloud/services/svc_1/settings", 0)
+	if b["autoscale_up_pct"] != 99.0 || b["autoscale_down_pct"] != 0.0 || b["autoscale_min_mb"] != 512.0 || b["autoscale_enabled"] != false || b["base_generation"] != 7.0 {
+		t.Fatalf("body: %v", b)
+	}
+	// one threshold alone is checked against the other one in force
+	if code, _, _ := f.dcloud(t, "scale", "api", "--scale-up-at", "50"); code == 0 {
+		t.Error("--scale-up-at 50 with Scale down at 50 in force was sent")
+	}
+}

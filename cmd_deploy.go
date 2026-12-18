@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"strconv"
@@ -180,23 +181,29 @@ func lifecycleFlags(action string) func(*flag.FlagSet) func(Env, []string) int {
 	}
 }
 
-// scaleFlags changes a service's size per replica and its replicas: one settings change, applied as cloud-core applies it (CPU, memory and
-// replicas at the next deployment unless it says now; raising disk applies at once).
+// scaleFlags shows or changes a service's size per replica, its replicas and its memory autoscaling: one settings change, applied as
+// cloud-core applies it (replicas at the next deployment unless it says now; CPU, memory, raising disk and autoscaling at once). Without a
+// flag it prints what is in force. The autoscale values are checked here as the API checks them: a threshold is never empty, a whole
+// number from 0 to 99, and Scale down at stays below Scale up at.
 func scaleFlags(fs *flag.FlagSet) func(Env, []string) int {
 	cpu := fs.String("cpu", "", "CPU per replica: 0.5, 1, 500m")
-	mem := fs.String("memory", "", "memory per replica: 512Mi, 1Gi")
+	mem := fs.String("memory", "", "memory per replica: 512Mi, 1Gi (with autoscaling on, the most it gives a replica)")
 	disk := fs.String("disk", "", "temporary disk per replica, whole Gi: 2Gi")
 	replicas := fs.Int("replicas", 0, "replicas in the project's region (1 to 10)")
-	redeploy := fs.Bool("redeploy", false, "deploy now so the new size applies")
+	auto := fs.String("autoscale", "", "memory autoscaling: on or off")
+	upAt := fs.String("scale-up-at", "", "Scale up at: % of memory, a whole number from 0 to 99 (default 85)")
+	downAt := fs.String("scale-down-at", "", "Scale down at: % of memory, a whole number from 0 to 99, below --scale-up-at (default 50)")
+	minMem := fs.String("min-memory", "", "the least memory autoscaling gives a replica, 256Mi or more")
+	redeploy := fs.Bool("redeploy", false, "deploy now so the new replicas apply")
 	return func(env Env, args []string) int {
+		given := map[string]bool{}
+		fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
 		return withTarget(env, func(a *App) error {
 			svc, err := a.service(arg(args, 0))
 			if err != nil {
 				return err
 			}
-			var set struct {
-				Generation int `json:"generation"`
-			}
+			var set scaleSettings
 			if err := a.get("/services/"+esc(svc.Svc)+"/settings", &set); err != nil {
 				return err
 			}
@@ -210,7 +217,7 @@ func scaleFlags(fs *flag.FlagSet) func(Env, []string) int {
 			}
 			for _, x := range []struct {
 				v, key, what string
-			}{{*mem, "memory_mb", "Memory"}, {*disk, "disk_mb", "Disk"}} {
+			}{{*mem, "memory_mb", "Memory"}, {*disk, "disk_mb", "Disk"}, {*minMem, "autoscale_min_mb", "--min-memory"}} {
 				if x.v == "" {
 					continue
 				}
@@ -218,13 +225,49 @@ func scaleFlags(fs *flag.FlagSet) func(Env, []string) int {
 				if !ok {
 					return a.refuse("invalid_size", x.what+" is a size with a unit, like 512Mi or 2Gi.")
 				}
+				if (x.key == "memory_mb" || x.key == "autoscale_min_mb") && mb < 256 {
+					return a.refuse("invalid_size", x.what+" is at least 256Mi.")
+				}
 				body[x.key] = mb
 			}
 			if *replicas != 0 {
 				body["replicas"] = *replicas
 			}
+			if given["autoscale"] {
+				switch strings.ToLower(*auto) {
+				case "on", "true", "yes":
+					body["autoscale_enabled"] = true
+				case "off", "false", "no":
+					body["autoscale_enabled"] = false
+				default:
+					return a.refuse("invalid_autoscale", "--autoscale is on or off.")
+				}
+			}
+			up, down := set.UpPct, set.DownPct
+			for _, x := range []struct {
+				flag, key, label string
+				v                *string
+				def              int
+				dst              *int
+			}{{"scale-up-at", "autoscale_up_pct", "Scale up at", upAt, 85, &up}, {"scale-down-at", "autoscale_down_pct", "Scale down at", downAt, 50, &down}} {
+				if !given[x.flag] {
+					continue
+				}
+				n, msg := pctFlag(x.flag, x.label, *x.v, x.def)
+				if msg != "" {
+					return a.refuse("invalid_autoscale", msg)
+				}
+				*x.dst = n
+				body[x.key] = n
+			}
+			if (given["scale-up-at"] || given["scale-down-at"]) && down >= up {
+				return a.refuse("invalid_autoscale", fmt.Sprintf("--scale-down-at (%d%%) must be below --scale-up-at (%d%%).", down, up))
+			}
 			if len(body) == 1 {
-				return a.refuse("usage", "Give --cpu, --memory, --disk or --replicas.")
+				if given["redeploy"] {
+					return a.refuse("usage", "Give --cpu, --memory, --disk, --replicas or an autoscale flag with --redeploy.")
+				}
+				return printScale(a, svc.Name, set)
 			}
 			if *redeploy {
 				body["redeploy"] = 1
@@ -249,6 +292,100 @@ func scaleFlags(fs *flag.FlagSet) func(Env, []string) int {
 			return nil
 		})
 	}
+}
+
+// scaleSettings is the part of GET /services/{svc}/settings that dcloud scale shows; the API fills the autoscale defaults in.
+type scaleSettings struct {
+	Generation flexNum `json:"generation"`
+	CPUMillis  flexNum `json:"cpu_millis"`
+	MemoryMB   flexNum `json:"memory_mb"`
+	DiskMB     flexNum `json:"disk_mb"`
+	Replicas   flexNum `json:"replicas"`
+	Enabled    *bool   `json:"autoscale_enabled"`
+	UpPctRaw   *int    `json:"autoscale_up_pct"`
+	DownPctRaw *int    `json:"autoscale_down_pct"`
+	MinMB      *int    `json:"autoscale_min_mb"`
+	MaxMB      *int    `json:"autoscale_max_mb"`
+	UpPct      int     `json:"-"`
+	DownPct    int     `json:"-"`
+}
+
+func (s *scaleSettings) UnmarshalJSON(b []byte) error {
+	type plain scaleSettings
+	var p plain
+	if err := json.Unmarshal(b, &p); err != nil {
+		return err
+	}
+	*s = scaleSettings(p)
+	s.UpPct, s.DownPct = 85, 50 // an older API says nothing: the defaults apply
+	if s.UpPctRaw != nil {
+		s.UpPct = *s.UpPctRaw
+	}
+	if s.DownPctRaw != nil {
+		s.DownPct = *s.DownPctRaw
+	}
+	return nil
+}
+
+// flexNum is a whole number the settings answer sends as a number or as a string of digits.
+type flexNum int
+
+func (n *flexNum) UnmarshalJSON(b []byte) error {
+	t := strings.Trim(strings.TrimSpace(string(b)), `"`)
+	if t == "" || t == "null" {
+		*n = 0
+		return nil
+	}
+	v, err := strconv.Atoi(t)
+	*n = flexNum(v)
+	return err
+}
+
+// pctFlag checks one threshold flag: never empty, a whole number from 0 to 99.
+func pctFlag(flag, label, v string, def int) (int, string) {
+	t := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(v), "%"))
+	if t == "" {
+		return 0, fmt.Sprintf("--%s (%s) cannot be empty: give a whole number from 0 to 99 (default %d).", flag, label, def)
+	}
+	n, err := strconv.Atoi(t)
+	switch {
+	case err != nil:
+		if f, ferr := strconv.ParseFloat(t, 64); ferr == nil && f < 0 {
+			return 0, fmt.Sprintf("--%s (%s) cannot be below 0: give a whole number from 0 to 99.", flag, label)
+		}
+		return 0, fmt.Sprintf("--%s (%s) must be a whole number from 0 to 99.", flag, label)
+	case n < 0:
+		return 0, fmt.Sprintf("--%s (%s) cannot be below 0: give a whole number from 0 to 99.", flag, label)
+	case n > 99:
+		return 0, fmt.Sprintf("--%s (%s) must be below 100: give a whole number from 0 to 99.", flag, label)
+	}
+	return n, ""
+}
+
+// printScale shows what is in force: the size per replica, the replicas, and how memory autoscales.
+func printScale(a *App, name string, s scaleSettings) error {
+	on := s.Enabled == nil || *s.Enabled
+	lo, hi := 256, int(s.MemoryMB)
+	if s.MinMB != nil {
+		lo = *s.MinMB
+	}
+	if s.MaxMB != nil {
+		hi = *s.MaxMB
+	}
+	if a.JSON {
+		a.P.Result(map[string]any{"service": name, "cpu_millis": int(s.CPUMillis), "memory_mb": int(s.MemoryMB), "disk_mb": int(s.DiskMB), "replicas": int(s.Replicas),
+			"autoscale_enabled": on, "autoscale_up_pct": s.UpPct, "autoscale_down_pct": s.DownPct, "autoscale_min_mb": lo, "autoscale_max_mb": hi})
+		return nil
+	}
+	a.say("%s: %dm CPU, %d MB memory, %d MB disk per replica; %d replica(s) in the project's region.", name, int(s.CPUMillis), int(s.MemoryMB), int(s.DiskMB), max(int(s.Replicas), 1))
+	if !on {
+		a.say("Memory autoscaling: off (every replica keeps %d MB).", int(s.MemoryMB))
+		return nil
+	}
+	a.say("Memory autoscaling: on, %d MB to %d MB per replica, each region on its own.", lo, hi)
+	a.say("  Scale up at %d%%: more memory when the busiest replica stays there 5 minutes.", s.UpPct)
+	a.say("  Scale down at %d%%: less memory when every replica stays under it for an hour.", s.DownPct)
+	return nil
 }
 
 func millicores(s string) (int, bool) {

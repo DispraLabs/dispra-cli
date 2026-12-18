@@ -118,7 +118,7 @@ func init() {
 		"restart":      {"restart <service>", "restart its replicas, no build", lifecycleFlags("restart")},
 		"stop":         {"stop <service>", "stop it until started", lifecycleFlags("stop")},
 		"start":        {"start <service>", "start a stopped service", lifecycleFlags("start")},
-		"scale":        {"scale <service> [--cpu 1000m] [--memory 1Gi] [--disk 2Gi] [--replicas N]", "change its size per replica and replicas", scaleFlags},
+		"scale":        {"scale <service> [--cpu 1000m] [--memory 1Gi] [--disk 2Gi] [--replicas N] [--autoscale on|off] [--scale-up-at 85] [--scale-down-at 50] [--min-memory 256Mi]", "show or change its size, replicas and memory autoscaling", scaleFlags},
 		"logs":         {"logs [service] [-n 100] [--no-follow] [--build [dep_...]] [--page] [--limit N] [--cursor c] [--search text]", "read and follow logs", logsFlags},
 		"ssh":          {"ssh <service> [--replica N]", "a shell in a running replica", sshFlags},
 		"metrics":      {"metrics [service] [--range 1h]", "CPU, memory, traffic and latency over a range", metricsFlags},
