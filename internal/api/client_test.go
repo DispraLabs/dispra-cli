@@ -50,8 +50,8 @@ func TestClientParsesErrorEnvelope(t *testing.T) {
 		status                int
 		retry                 time.Duration
 	}{
-		{"object", `{"error":{"code":"rate_limited","message":"slow","request_id":"r"}}`, "rate_limited", "slow", 429, 3 * time.Second},
-		{"string", `{"error":"authorization_pending"}`, "authorization_pending", "", 400, 0},
+		{"rate limit", `{"data":null,"code":"RATE_LIMITED","message":"slow","metadata":{"request_id":"r"}}`, "RATE_LIMITED", "slow", 429, 3 * time.Second},
+		{"device poll", `{"data":null,"code":"AUTHORIZATION_PENDING","message":"Waiting.","metadata":{}}`, "AUTHORIZATION_PENDING", "Waiting.", 400, 0},
 	}
 	for _, c := range cases {
 		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

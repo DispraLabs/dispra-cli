@@ -2,8 +2,7 @@
 // call in one envelope, {"data", "code", "message", "metadata"}: code is a
 // business code (DEPLOYMENT_FOUND, DEPLOYMENT_NOT_FOUND), metadata has
 // request_id and, on a list page, pagination. The sign-in routes (/v1/auth/*)
-// answer {"data"} / {"error": {"code","message"}}, and the device poll the
-// RFC 8628 {"error": "authorization_pending"}; ErrorFrom reads all three.
+// answer the same envelope (the device poll's AUTHORIZATION_PENDING included).
 package api
 
 import (
@@ -185,8 +184,7 @@ func (c Client) DoHeader(ctx context.Context, method, path string, body, out any
 	return nil
 }
 
-// ErrorFrom reads an error answer: the envelope {"data", "code", "message", "metadata"}, the sign-in routes' {"error": {"code",
-// "message"}, "data"?} or the device poll's {"error": "code"}.
+// ErrorFrom reads an error answer: the envelope {"data", "code", "message", "metadata"}.
 func ErrorFrom(resp *http.Response, raw []byte) *Error {
 	e := &Error{Status: resp.StatusCode, RequestID: resp.Header.Get("X-Request-Id")}
 	if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s > 0 {
@@ -195,7 +193,6 @@ func ErrorFrom(resp *http.Response, raw []byte) *Error {
 	var env struct {
 		Code     string          `json:"code"`
 		Message  string          `json:"message"`
-		Error    json.RawMessage `json:"error"`
 		Data     json.RawMessage `json:"data"`
 		Metadata struct {
 			RequestID string          `json:"request_id"`
@@ -208,26 +205,9 @@ func ErrorFrom(resp *http.Response, raw []byte) *Error {
 	if d := strings.TrimSpace(string(env.Data)); d != "" && d != "null" {
 		e.Data = env.Data
 	}
-	switch {
-	case env.Code != "":
-		e.Code, e.Message, e.Details = env.Code, env.Message, env.Metadata.Details
-		if env.Metadata.RequestID != "" {
-			e.RequestID = env.Metadata.RequestID
-		}
-	case len(env.Error) > 0:
-		var s string
-		var obj struct {
-			Code, Message string
-			RequestID     string `json:"request_id"`
-		}
-		if json.Unmarshal(env.Error, &s) == nil {
-			e.Code = s
-		} else if json.Unmarshal(env.Error, &obj) == nil {
-			e.Code, e.Message = obj.Code, obj.Message
-			if e.RequestID == "" {
-				e.RequestID = obj.RequestID
-			}
-		}
+	e.Code, e.Message, e.Details = env.Code, env.Message, env.Metadata.Details
+	if env.Metadata.RequestID != "" {
+		e.RequestID = env.Metadata.RequestID
 	}
 	return e
 }
