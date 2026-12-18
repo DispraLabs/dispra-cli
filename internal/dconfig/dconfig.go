@@ -69,6 +69,14 @@ type service struct {
 		Memory any `yaml:"memory"`
 		Disk   any `yaml:"disk"`
 	} `yaml:"size"`
+	// Autoscale is memory autoscaling: scale_up_at and scale_down_at are % of a replica's memory (0 to 99), min_memory a size (256Mi). The
+	// server checks the values; strict reading only refuses a misspelt key.
+	Autoscale *struct {
+		Enabled     *bool `yaml:"enabled"`
+		ScaleUpAt   any   `yaml:"scale_up_at"`
+		ScaleDownAt any   `yaml:"scale_down_at"`
+		MinMemory   any   `yaml:"min_memory"`
+	} `yaml:"autoscale"`
 	Replicas  int               `yaml:"replicas"`
 	Regions   map[string]int    `yaml:"regions"`
 	Variables map[string]string `yaml:"variables"`
@@ -181,7 +189,7 @@ func ToYAML(cfg map[string]any) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-var serviceOrder = []string{"source", "group", "build", "start", "health", "restart", "size", "replicas", "regions", "variables", "domains", "volumes"}
+var serviceOrder = []string{"source", "group", "build", "start", "health", "restart", "size", "autoscale", "replicas", "regions", "variables", "domains", "volumes"}
 
 // ordered builds a yaml.Node mapping with the given keys first (then the rest sorted by the encoder's order of a map).
 func ordered(m map[string]any, first []string) *yaml.Node {
