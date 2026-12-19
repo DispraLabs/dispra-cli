@@ -265,7 +265,7 @@ func (a *App) bucketDelete(b bucket) error {
 		return err
 	}
 	var out map[string]any
-	if err := a.doAdmin("DELETE", "/buckets/"+esc(b.Bkt), map[string]any{"confirm_name": b.Name}, &out); err != nil {
+	if err := a.doAdmin("DELETE", "/buckets/"+esc(b.Bkt)+"?confirm_name="+url.QueryEscape(b.Name), nil, &out); err != nil {
 		return err
 	}
 	if a.JSON {
