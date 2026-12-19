@@ -194,7 +194,7 @@ func jsonable(v any) any {
 func ToYAML(cfg map[string]any) ([]byte, error) {
 	var buf bytes.Buffer
 	buf.WriteString("# dcloud.yaml: this environment as a file. dcloud plan shows what applying it changes; dcloud apply applies it.\n")
-	buf.WriteString("# Values of variables are never exported: \"${{ secret }}\" keeps a variable as it is. Write a value to manage it here.\n")
+	buf.WriteString("# Values of variables are never exported: \"{{ secret }}\" keeps a variable as it is. Write a value to manage it here.\n")
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
 	if err := enc.Encode(ordered(cfg, []string{"project", "environment", "groups", "variables", "services", "volumes"})); err != nil {
