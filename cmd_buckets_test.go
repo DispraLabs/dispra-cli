@@ -24,6 +24,9 @@ func TestBuckets(t *testing.T) {
 	if b := f.body(t, "POST /v1/cloud/environments/env_1/buckets", 0); b["name"] != "uploads" || b["region"] != "us" || b["public"] != true {
 		t.Fatalf("create body %v", b)
 	}
+	if code, _, _ := f.dcloud(t, "bucket", "create", "x"); code == 0 {
+		t.Fatal("create without a region must be refused")
+	}
 	if code, _, _ := f.dcloud(t, "bucket", "create", "x", "--region", "mumbai"); code == 0 {
 		t.Fatal("an unknown region must be refused")
 	}

@@ -83,7 +83,7 @@ func cmdBuckets(env Env, _ []string) int {
 			return nil
 		}
 		if len(bs) == 0 {
-			a.say("%s has no buckets. Create one with: dcloud bucket create <name>", a.envNm)
+			a.say("%s has no buckets. Create one with: dcloud bucket create <name> --region india", a.envNm)
 			return nil
 		}
 		rows := [][]string{}
@@ -116,13 +116,13 @@ func size(b int64) string {
 	return fmt.Sprintf("%dB", b)
 }
 
-const bucketUsage = "usage: dcloud bucket create <name> [--region india|us] [--public] | show <name> | public <name> on|off | quota <name> <50Gi|none> | delete <name>" +
+const bucketUsage = "usage: dcloud bucket create <name> --region india|us [--public] | show <name> | public <name> on|off | quota <name> <50Gi|none> | delete <name>" +
 	" | keys <name> | key create <name> <key-name> [--permission read|write|admin] [--prefix p/] [--expires 2027-03-31T00:00:00Z] | key revoke <name> <key>" +
 	" | link <name> <service> [--var-prefix UPLOADS_] [--permission read|write] | unlink <name> <service> | usage <name> [--range 24h|7d|30d]"
 
 // bucketFlags: every bucket subcommand.
 func bucketFlags(fs *flag.FlagSet) func(Env, []string) int {
-	region := fs.String("region", "", "create: india (Bangalore) or us (New Jersey); default the project's home region")
+	region := fs.String("region", "", "create (required): india (Bangalore) or us (New Jersey)")
 	public := fs.Bool("public", false, "create: anyone with the address can download its files")
 	perm := fs.String("permission", "", "key create: read, write (default) or admin; link: read or write (default)")
 	prefix := fs.String("prefix", "", "key create: the key reaches only object keys under this prefix")
@@ -176,13 +176,10 @@ func bucketFlags(fs *flag.FlagSet) func(Env, []string) int {
 }
 
 func (a *App) bucketCreate(name, region string, public bool) error {
-	if region != "" && region != "india" && region != "us" {
-		return a.refuse("invalid_region", "The region is india (Bangalore) or us (New Jersey).")
+	if region != "india" && region != "us" { // an environment has no region of its own: the person picks one
+		return a.refuse("region_required", "Pick the bucket's region: dcloud bucket create "+name+" --region india (Bangalore) or --region us (New Jersey).")
 	}
-	body := map[string]any{"name": name, "public": public}
-	if region != "" {
-		body["region"] = region
-	}
+	body := map[string]any{"name": name, "region": region, "public": public}
 	var b bucket
 	if err := a.do("POST", "/environments/"+esc(a.env)+"/buckets", body, &b); err != nil {
 		return err
