@@ -336,6 +336,18 @@ func scaleFlags(fs *flag.FlagSet) func(Env, []string) int {
 			if body["scale_mode"] == "on_demand" && set.GPUType != "" && set.GPUType != "none" && body["gpu_type"] != "none" {
 				return a.refuse("invalid_scale", svc.Name+" has a GPU: GPU services are always on for now.")
 			}
+			{
+				cpu, mode := set.CPUType, set.Mode
+				if t, ok := body["cpu_type"].(string); ok {
+					cpu = t
+				}
+				if m, ok := body["scale_mode"].(string); ok {
+					mode = m
+				}
+				if cpu == "dedicated" && mode == "on_demand" {
+					return a.refuse("invalid_cpu_type", "Dedicated CPU is always on for now: use --cpu-type auto with --mode on-demand, or --mode always-on.")
+				}
+			}
 			if body["scale_mode"] == "on_demand" && set.HasVolume {
 				return a.refuse("invalid_scale", svc.Name+" has a volume: a service with a volume stays always on.")
 			}

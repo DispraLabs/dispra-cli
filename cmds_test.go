@@ -566,8 +566,26 @@ func TestScaleCPUTypeAndGPU(t *testing.T) {
 	if b["cpu_type"] != "auto" || b["gpu_type"] != "a100" || b["gpu_count"] != 1.0 {
 		t.Fatalf("body: %v", b)
 	}
-	if code, _, errOut := f.dcloud(t, "scale", "api", "--gpu", "none", "--mode", "on-demand"); code != 0 {
-		t.Fatalf("dropping the GPU allows on demand: %d %s", code, errOut)
+	if code, _, errOut := f.dcloud(t, "scale", "api", "--gpu", "none", "--mode", "on-demand"); code == 0 || !strings.Contains(errOut, "Dedicated CPU") {
+		t.Fatalf("dedicated CPU stays always on: %d %s", code, errOut)
+	}
+	if code, _, errOut := f.dcloud(t, "scale", "api", "--gpu", "none", "--cpu-type", "auto", "--mode", "on-demand"); code != 0 {
+		t.Fatalf("dropping the GPU and dedicated CPU allows on demand: %d %s", code, errOut)
+	}
+}
+
+func TestScaleDedicatedRefusedOnDemand(t *testing.T) {
+	f := newFakeAPI(t)
+	f.on("GET /v1/cloud/services/svc_1/settings", map[string]any{"generation": "7", "cpu_millis": "500", "memory_mb": "1024", "replicas": 1, "scale_mode": "on_demand"})
+	f.on("PATCH /v1/cloud/services/svc_1/settings", map[string]any{"generation": 8, "apply": "needs_redeploy"})
+	if code, _, errOut := f.dcloud(t, "scale", "api", "--cpu-type", "dedicated"); code == 0 || !strings.Contains(errOut, "Dedicated CPU") {
+		t.Fatalf("dedicated on an on-demand service: %d %q", code, errOut)
+	}
+	if len(f.called("PATCH")) != 0 {
+		t.Fatal("a refused flag was sent")
+	}
+	if code, _, errOut := f.dcloud(t, "scale", "api", "--cpu-type", "dedicated", "--mode", "always-on"); code != 0 {
+		t.Fatalf("dedicated with always on: %d %s", code, errOut)
 	}
 }
 
