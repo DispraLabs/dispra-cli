@@ -66,8 +66,8 @@ func TestBuckets(t *testing.T) {
 	if code, _, e := f.dcloud(t, "--yes", "bucket", "delete", "uploads"); code != 0 {
 		t.Fatalf("delete: %d %s", code, e)
 	}
-	if b := f.body(t, "DELETE /v1/cloud/buckets/bkt_1", 0); b["confirm_name"] != "uploads" {
-		t.Fatalf("delete body %v", b)
+	if c := f.called("DELETE /v1/cloud/buckets/bkt_1"); len(c) != 1 || !strings.HasSuffix(c[0], "?confirm_name=uploads") { // the API reads it from the query
+		t.Fatalf("delete calls %v", c)
 	}
 
 	// a login capped below admin is told how to get a key instead of a bare refusal
