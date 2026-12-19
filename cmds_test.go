@@ -505,3 +505,39 @@ func TestScaleAutoscale(t *testing.T) {
 		t.Error("--scale-up-at 50 with Scale down at 50 in force was sent")
 	}
 }
+
+func TestScaleOnDemand(t *testing.T) {
+	f := newFakeAPI(t)
+	f.on("GET /v1/cloud/services/svc_1/settings", map[string]any{"generation": "7", "cpu_millis": "500", "memory_mb": "1024", "disk_mb": "1024", "replicas": 1,
+		"scale_mode": "on_demand", "scale_min": 0, "scale_max": 5, "scale_concurrency": 80, "scale_sleep_after_s": 60, "request_timeout_s": 300})
+	f.on("PATCH /v1/cloud/services/svc_1/settings", map[string]any{"generation": 8, "apply": "applied_now"})
+	code, out, errOut := f.dcloud(t, "scale", "api")
+	if code != 0 || !strings.Contains(out+errOut, "on demand") || !strings.Contains(out+errOut, "0 to 5 replicas") || !strings.Contains(out+errOut, "Sleeps after 60s") {
+		t.Fatalf("show: %d %q %q", code, out, errOut)
+	}
+	for _, bad := range [][]string{{"--mode", "sometimes"}, {"--min", "-1"}, {"--max", "0"}, {"--max", "101"}, {"--concurrency", "0"}, {"--sleep-after", "10s"},
+		{"--sleep-after", "2h"}, {"--request-timeout", "0"}, {"--min", "6"}, {"--min", "3", "--max", "2"}} {
+		if code, out, errOut := f.dcloud(t, append([]string{"scale", "api"}, bad...)...); code == 0 {
+			t.Errorf("%v: exit 0 %q %q", bad, out, errOut)
+		}
+	}
+	if len(f.called("PATCH")) != 0 {
+		t.Fatal("a refused flag was sent")
+	}
+	code, _, errOut = f.dcloud(t, "scale", "api", "--mode", "on-demand", "--max", "20", "--sleep-after", "5m", "--request-timeout", "90")
+	if code != 0 {
+		t.Fatalf("set: %d %s", code, errOut)
+	}
+	b := f.body(t, "PATCH /v1/cloud/services/svc_1/settings", 0)
+	if b["scale_mode"] != "on_demand" || b["scale_max"] != 20.0 || b["scale_sleep_after_s"] != 300.0 || b["request_timeout_s"] != 90.0 {
+		t.Fatalf("body: %v", b)
+	}
+}
+
+func TestScaleOnDemandRefusedWithVolume(t *testing.T) {
+	f := newFakeAPI(t)
+	f.on("GET /v1/cloud/services/svc_1/settings", map[string]any{"generation": "7", "cpu_millis": "500", "memory_mb": "1024", "replicas": 1, "has_volume": true})
+	if code, _, errOut := f.dcloud(t, "scale", "api", "--mode", "on-demand"); code == 0 || !strings.Contains(errOut, "volume") {
+		t.Fatalf("on demand with a volume: %d %q", code, errOut)
+	}
+}
