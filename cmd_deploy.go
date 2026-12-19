@@ -195,6 +195,12 @@ func scaleFlags(fs *flag.FlagSet) func(Env, []string) int {
 	downAt := fs.String("scale-down-at", "", "Scale down at: % of memory, a whole number from 0 to 99, below --scale-up-at (default 50)")
 	minMem := fs.String("min-memory", "", "the least memory autoscaling gives a replica, 256Mi or more")
 	redeploy := fs.Bool("redeploy", false, "deploy now so the new replicas apply")
+	mode := fs.String("mode", "", "scaling: always-on (replicas run all the time) or on-demand (started by requests, asleep when idle)")
+	odMin := fs.String("min", "", "on demand: replicas kept awake with no requests, 0 to 100 (default 0: it sleeps)")
+	odMax := fs.String("max", "", "on demand: most replicas in each region, 1 to 100 (default 10)")
+	conc := fs.String("concurrency", "", "on demand: requests one replica takes at once before another starts, 1 to 1000 (default 80)")
+	sleepAfter := fs.String("sleep-after", "", "on demand: quiet time before a replica stops, 30s to 1h (default 60s; billed)")
+	reqTimeout := fs.String("request-timeout", "", "the longest a request may take, cold start included, 1s to 1h (default 300s)")
 	return func(env Env, args []string) int {
 		given := map[string]bool{}
 		fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
@@ -263,9 +269,46 @@ func scaleFlags(fs *flag.FlagSet) func(Env, []string) int {
 			if (given["scale-up-at"] || given["scale-down-at"]) && down >= up {
 				return a.refuse("invalid_autoscale", fmt.Sprintf("--scale-down-at (%d%%) must be below --scale-up-at (%d%%).", down, up))
 			}
+			if given["mode"] {
+				switch strings.ReplaceAll(strings.ToLower(strings.TrimSpace(*mode)), "-", "_") {
+				case "always_on", "always":
+					body["scale_mode"] = "always_on"
+				case "on_demand", "ondemand":
+					body["scale_mode"] = "on_demand"
+				default:
+					return a.refuse("invalid_scale", "--mode is always-on or on-demand.")
+				}
+			}
+			lo, hi := set.ScaleMin, set.ScaleMax
+			for _, x := range []struct {
+				flag, key string
+				v         *string
+				min, max  int
+				secs      bool
+				dst       *int
+			}{{"min", "scale_min", odMin, 0, 100, false, &lo}, {"max", "scale_max", odMax, 1, 100, false, &hi}, {"concurrency", "scale_concurrency", conc, 1, 1000, false, nil},
+				{"sleep-after", "scale_sleep_after_s", sleepAfter, 30, 3600, true, nil}, {"request-timeout", "request_timeout_s", reqTimeout, 1, 3600, true, nil}} {
+				if !given[x.flag] {
+					continue
+				}
+				n, msg := scaleFlag(x.flag, *x.v, x.min, x.max, x.secs)
+				if msg != "" {
+					return a.refuse("invalid_scale", msg)
+				}
+				if x.dst != nil {
+					*x.dst = n
+				}
+				body[x.key] = n
+			}
+			if (given["min"] || given["max"]) && lo > hi {
+				return a.refuse("invalid_scale", fmt.Sprintf("--min (%d) must be at most --max (%d).", lo, hi))
+			}
+			if body["scale_mode"] == "on_demand" && set.HasVolume {
+				return a.refuse("invalid_scale", svc.Name+" has a volume: a service with a volume stays always on.")
+			}
 			if len(body) == 1 {
 				if given["redeploy"] {
-					return a.refuse("usage", "Give --cpu, --memory, --disk, --replicas or an autoscale flag with --redeploy.")
+					return a.refuse("usage", "Give --cpu, --memory, --disk, --replicas, --mode, a scaling or an autoscale flag with --redeploy.")
 				}
 				return printScale(a, svc.Name, set)
 			}
@@ -308,6 +351,19 @@ type scaleSettings struct {
 	MaxMB      *int    `json:"autoscale_max_mb"`
 	UpPct      int     `json:"-"`
 	DownPct    int     `json:"-"`
+	HasVolume  bool    `json:"has_volume"`
+	// on demand (an older API leaves these out: always on, and the defaults below)
+	Mode        string   `json:"scale_mode"`
+	ScaleMinRaw *flexNum `json:"scale_min"`
+	ScaleMaxRaw *flexNum `json:"scale_max"`
+	ConcRaw     *flexNum `json:"scale_concurrency"`
+	SleepRaw    *flexNum `json:"scale_sleep_after_s"`
+	TimeoutRaw  *flexNum `json:"request_timeout_s"`
+	ScaleMin    int      `json:"-"`
+	ScaleMax    int      `json:"-"`
+	Concurrency int      `json:"-"`
+	SleepAfterS int      `json:"-"`
+	TimeoutS    int      `json:"-"`
 }
 
 func (s *scaleSettings) UnmarshalJSON(b []byte) error {
@@ -324,7 +380,39 @@ func (s *scaleSettings) UnmarshalJSON(b []byte) error {
 	if s.DownPctRaw != nil {
 		s.DownPct = *s.DownPctRaw
 	}
+	if s.Mode == "" {
+		s.Mode = "always_on"
+	}
+	for _, x := range []struct {
+		raw *flexNum
+		dst *int
+		def int
+	}{{s.ScaleMinRaw, &s.ScaleMin, 0}, {s.ScaleMaxRaw, &s.ScaleMax, 10}, {s.ConcRaw, &s.Concurrency, 80}, {s.SleepRaw, &s.SleepAfterS, 60}, {s.TimeoutRaw, &s.TimeoutS, 300}} {
+		*x.dst = x.def
+		if x.raw != nil {
+			*x.dst = int(*x.raw)
+		}
+	}
 	return nil
+}
+
+// scaleFlag checks one on-demand number: a whole number in range; with secs, a number of seconds or a duration (90s, 5m, 1h).
+func scaleFlag(flag, v string, lo, hi int, secs bool) (int, string) {
+	t := strings.TrimSpace(v)
+	unit := ""
+	if secs {
+		unit = " seconds"
+	}
+	n, err := strconv.Atoi(t)
+	if err != nil && secs {
+		if d, derr := time.ParseDuration(t); derr == nil && d%time.Second == 0 {
+			n, err = int(d/time.Second), nil
+		}
+	}
+	if err != nil || n < lo || n > hi {
+		return 0, fmt.Sprintf("--%s must be a whole number from %d to %d%s.", flag, lo, hi, unit)
+	}
+	return n, ""
 }
 
 // flexNum is a whole number the settings answer sends as a number or as a string of digits.
@@ -374,10 +462,18 @@ func printScale(a *App, name string, s scaleSettings) error {
 	}
 	if a.JSON {
 		a.P.Result(map[string]any{"service": name, "cpu_millis": int(s.CPUMillis), "memory_mb": int(s.MemoryMB), "disk_mb": int(s.DiskMB), "replicas": int(s.Replicas),
-			"autoscale_enabled": on, "autoscale_up_pct": s.UpPct, "autoscale_down_pct": s.DownPct, "autoscale_min_mb": lo, "autoscale_max_mb": hi})
+			"autoscale_enabled": on, "autoscale_up_pct": s.UpPct, "autoscale_down_pct": s.DownPct, "autoscale_min_mb": lo, "autoscale_max_mb": hi,
+			"scale_mode": s.Mode, "scale_min": s.ScaleMin, "scale_max": s.ScaleMax, "scale_concurrency": s.Concurrency, "scale_sleep_after_s": s.SleepAfterS, "request_timeout_s": s.TimeoutS})
 		return nil
 	}
-	a.say("%s: %dm CPU, %d MB memory, %d MB disk per replica; %d replica(s) in the project's region.", name, int(s.CPUMillis), int(s.MemoryMB), int(s.DiskMB), max(int(s.Replicas), 1))
+	if s.Mode == "on_demand" {
+		a.say("%s: on demand, %dm CPU, %d MB memory, %d MB disk per replica.", name, int(s.CPUMillis), int(s.MemoryMB), int(s.DiskMB))
+		a.say("  %d to %d replicas in each region, a new one when replicas each have %d requests at once.", s.ScaleMin, s.ScaleMax, s.Concurrency)
+		a.say("  Sleeps after %ds with no requests; a request may take %ds, cold start included.", s.SleepAfterS, s.TimeoutS)
+		a.say("  Billed per second while replicas are awake, plus ₹30 per million requests.")
+		return nil
+	}
+	a.say("%s: always on, %dm CPU, %d MB memory, %d MB disk per replica; %d replica(s) in the project's region.", name, int(s.CPUMillis), int(s.MemoryMB), int(s.DiskMB), max(int(s.Replicas), 1))
 	if !on {
 		a.say("Memory autoscaling: off (every replica keeps %d MB).", int(s.MemoryMB))
 		return nil

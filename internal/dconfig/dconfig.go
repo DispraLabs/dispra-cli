@@ -77,6 +77,16 @@ type service struct {
 		ScaleDownAt any   `yaml:"scale_down_at"`
 		MinMemory   any   `yaml:"min_memory"`
 	} `yaml:"autoscale"`
+	// Scale is the scaling mode: always_on (default) or on_demand, which starts replicas on requests and stops them after sleep_after_s
+	// with none (down to min, 0 = asleep). The server checks the values and refuses on_demand with a volume.
+	Scale *struct {
+		Mode            string `yaml:"mode"`
+		Min             *int   `yaml:"min"`
+		Max             *int   `yaml:"max"`
+		Concurrency     *int   `yaml:"concurrency"`
+		SleepAfterS     *int   `yaml:"sleep_after_s"`
+		RequestTimeoutS *int   `yaml:"request_timeout_s"`
+	} `yaml:"scale"`
 	Replicas  int               `yaml:"replicas"`
 	Regions   map[string]int    `yaml:"regions"`
 	Variables map[string]string `yaml:"variables"`
@@ -189,7 +199,7 @@ func ToYAML(cfg map[string]any) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-var serviceOrder = []string{"source", "group", "build", "start", "health", "restart", "size", "autoscale", "replicas", "regions", "variables", "domains", "volumes"}
+var serviceOrder = []string{"source", "group", "build", "start", "health", "restart", "size", "autoscale", "scale", "replicas", "regions", "variables", "domains", "volumes"}
 
 // ordered builds a yaml.Node mapping with the given keys first (then the rest sorted by the encoder's order of a map).
 func ordered(m map[string]any, first []string) *yaml.Node {
