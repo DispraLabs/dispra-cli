@@ -1,10 +1,13 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/DispraLabs/dispra-cli/internal/api"
 )
 
 // labelRe is an endpoint's reference name ({{ <service>.$URL.<label> }}): the service name rule.
@@ -115,15 +118,16 @@ type customDomain struct {
 	Records []domainRecord `json:"records"`
 }
 
-// domainFlags: add <service> <domain> [--label name], rename <service> <name> <new-name>, remove <domain>, verify <domain>.
+// domainFlags: add <service> <domain> [--label name], rename <service> <name> <new-name>, remove <domain> [--force], verify <domain>.
 func domainFlags(fs *flag.FlagSet) func(Env, []string) int {
 	label := fs.String("label", "", "add: the domain's reference name, {{ <service>.$URL.<name> }} (default custom, custom-2, ...)")
-	return func(env Env, args []string) int { return cmdDomain(env, args, *label) }
+	force := fs.Bool("force", false, "remove: remove it even while variables reference it (they then fail their next deploy until changed)")
+	return func(env Env, args []string) int { return cmdDomain(env, args, *label, *force) }
 }
 
-func cmdDomain(env Env, args []string, label string) int {
+func cmdDomain(env Env, args []string, label string, force bool) int {
 	sub := arg(args, 0)
-	usage := "usage: dcloud domain add <service> <domain> [--label name] | rename <service> <name> <new-name> | remove <domain> | verify <domain>"
+	usage := "usage: dcloud domain add <service> <domain> [--label name] | rename <service> <name> <new-name> | remove <domain> [--force] | verify <domain>"
 	if !(sub == "add" && len(args) == 3 || sub == "rename" && len(args) == 4 || (sub == "remove" || sub == "verify") && len(args) == 2) {
 		return env.P.Refuse(refusal("usage", usage))
 	}
@@ -161,8 +165,26 @@ func cmdDomain(env Env, args []string, label string) int {
 			if err := a.confirm(fmt.Sprintf("Remove %s from %s? It stops answering at once.", host, svc.Name)); err != nil {
 				return err
 			}
-			if err := a.do("DELETE", "/domains/"+esc(dom), nil, nil); err != nil {
-				return err
+			p := "/domains/" + esc(dom)
+			if force {
+				p += "?force=true"
+			}
+			if err := a.cl.Do(a.ctx, "DELETE", p, nil, nil); err != nil {
+				// variables reference it by its name: say which, and how to go ahead anyway
+				var ae *api.Error
+				if errors.As(err, &ae) && strings.HasSuffix(strings.ToUpper(ae.Code), "ENDPOINT_IN_USE") {
+					var u struct {
+						Label     string   `json:"label"`
+						Variables []string `json:"variables"`
+					}
+					who := "Variables"
+					if a.cl.Do(a.ctx, "GET", "/services/"+esc(svc.Svc)+"/endpoints/"+esc(dom)+"/users", nil, &u) == nil && len(u.Variables) > 0 {
+						who = fmt.Sprintf("{{ %s.$URL.%s }} is used by %s:", svc.Name, u.Label, strings.Join(u.Variables, ", "))
+						return a.refuse("endpoint_in_use", fmt.Sprintf("%s change them first, or run dcloud domain remove %s --force (they then fail their next deploy).", who, host))
+					}
+					return a.refuse("endpoint_in_use", fmt.Sprintf("%s still use %s. Change them first, or run dcloud domain remove %s --force (they then fail their next deploy).", who, host, host))
+				}
+				return a.apiFail(err)
 			}
 			if a.JSON {
 				a.P.Result(map[string]any{"status": "removed", "dom": dom, "domain": host, "service": svc.Name})

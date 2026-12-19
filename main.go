@@ -126,7 +126,7 @@ func init() {
 		"volumes":      {"volumes", "the environment's volumes", noFlags(cmdVolumes)},
 		"volume":       {"volume create <name> --size 10Gi | attach <name> <service> <path> | backup <name> | restore <name> <bkp_...>", "manage a volume", volumeFlags},
 		"domains":      {"domains [service]", "endpoints and custom domains, with the reference name variables use ({{ svc.$URL.name }})", noFlags(cmdDomains)},
-		"domain":       {"domain add <service> <domain> [--label name] | rename <service> <name> <new-name> | remove <domain> | verify <domain>", "manage a custom domain, or rename an endpoint's reference", domainFlags},
+		"domain":       {"domain add <service> <domain> [--label name] | rename <service> <name> <new-name> | remove <domain> [--force] | verify <domain>", "manage a custom domain, or rename an endpoint's reference", domainFlags},
 		"plan":         {"plan [-f dcloud.yaml] [--prune]", "what applying dcloud.yaml would change", configFlags("plan")},
 		"apply":        {"apply [-f dcloud.yaml] [--prune] [--no-deploy]", "apply dcloud.yaml (shows the plan, then asks)", configFlags("apply")},
 		"config":       {"config export | validate [-f dcloud.yaml]", "write the environment as dcloud.yaml, or check a file", configFlags("config")},
