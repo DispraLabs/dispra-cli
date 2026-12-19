@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 )
@@ -67,6 +68,14 @@ func TestBuckets(t *testing.T) {
 	}
 	if b := f.body(t, "DELETE /v1/cloud/buckets/bkt_1", 0); b["confirm_name"] != "uploads" {
 		t.Fatalf("delete body %v", b)
+	}
+
+	// a login capped below admin is told how to get a key instead of a bare refusal
+	f.on("POST /v1/cloud/buckets/bkt_1/keys", func(*http.Request) (int, any) {
+		return 403, apiErr{"CLI_ROLE_CAP", "This sign-in can't do that."}
+	})
+	if code, _, e := f.dcloud(t, "bucket", "key", "create", "uploads", "ci2"); code == 0 || !strings.Contains(e, "dcloud login") || !strings.Contains(e, "bucket link") {
+		t.Fatalf("capped key create: %d %q", code, e)
 	}
 
 	if code, _, _ := f.dcloud(t, "bucket", "show", "nope"); code == 0 {
