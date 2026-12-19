@@ -1,0 +1,64 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+// gpuOffer is one GPU type a region offers (GET /regions/{region}/gpus): one whole GPU per replica, on a GPU machine rented for it.
+type gpuOffer struct {
+	GPUType        string `json:"gpu_type"`
+	Name           string `json:"name"`
+	VRAMMB         int    `json:"vram_mb"`
+	LimitCPUMillis int    `json:"limit_cpu_millis"`
+	LimitMemoryMB  int    `json:"limit_memory_mb"`
+	InStock        bool   `json:"in_stock"`
+	TypicalReadyS  int    `json:"typical_ready_s"`
+}
+
+// gpuRates are the published per-second rates (paise per GPU-second), shown beside the offer; the price book is the bill's truth.
+var gpuRates = map[string]string{"a16": "₹0.01722/s (₹62/h)", "l4": "₹0.02639/s (₹95/h)", "a100": "₹0.08306/s (₹299/h)"}
+
+// cmdGPUs lists the GPU types of the regions given (default: india and us).
+func cmdGPUs(env Env, args []string) int {
+	return withClient(env, func(a *App) error {
+		regions := args
+		if len(regions) == 0 {
+			regions = []string{"india", "us"}
+		}
+		all := map[string][]gpuOffer{}
+		rows := [][]string{}
+		for _, r := range regions {
+			r = strings.ToLower(strings.TrimSpace(r))
+			var out struct {
+				GPUs []gpuOffer `json:"gpus"`
+			}
+			if err := a.get("/regions/"+esc(r)+"/gpus", &out); err != nil {
+				return err
+			}
+			if out.GPUs == nil {
+				out.GPUs = []gpuOffer{}
+			}
+			all[r] = out.GPUs
+			for _, g := range out.GPUs {
+				stock := "yes"
+				if !g.InStock {
+					stock = "no (deploys wait)"
+				}
+				rows = append(rows, []string{r, g.GPUType, firstNonEmpty(g.Name, strings.ToUpper(g.GPUType)), fmt.Sprintf("%d GB", g.VRAMMB/1024),
+					fmt.Sprintf("%gc / %d GB", float64(g.LimitCPUMillis)/1000, g.LimitMemoryMB/1024), stock, dash(gpuRates[g.GPUType])})
+			}
+		}
+		if a.JSON {
+			a.P.Result(map[string]any{"regions": all})
+			return nil
+		}
+		if len(rows) == 0 {
+			a.say("No GPUs are offered in %s right now.", strings.Join(regions, ", "))
+			return nil
+		}
+		a.table([]string{"REGION", "GPU", "NAME", "VRAM", "MOST CPU / MEMORY", "IN STOCK", "PRICE"}, rows)
+		a.say("Give a service one with: dcloud scale <service> --gpu l4 (always on; a new GPU machine takes about 10 minutes).")
+		return nil
+	})
+}

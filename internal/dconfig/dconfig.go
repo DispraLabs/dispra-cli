@@ -64,10 +64,14 @@ type service struct {
 		Policy string `yaml:"policy"`
 		Max    int    `yaml:"max"`
 	} `yaml:"restart"`
+	// Size is per replica. cpu_type (auto | dedicated) and gpu (none | a16 | l4 | a100, one whole GPU per replica) are the advanced keys;
+	// the server checks them (a GPU service is always on and has no volume).
 	Size *struct {
-		CPU    any `yaml:"cpu"`
-		Memory any `yaml:"memory"`
-		Disk   any `yaml:"disk"`
+		CPU     any    `yaml:"cpu"`
+		Memory  any    `yaml:"memory"`
+		Disk    any    `yaml:"disk"`
+		CPUType string `yaml:"cpu_type"`
+		GPU     string `yaml:"gpu"`
 	} `yaml:"size"`
 	// Autoscale is memory autoscaling: scale_up_at and scale_down_at are % of a replica's memory (0 to 99), min_memory a size (256Mi). The
 	// server checks the values; strict reading only refuses a misspelt key.

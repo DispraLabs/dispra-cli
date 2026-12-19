@@ -201,6 +201,8 @@ func scaleFlags(fs *flag.FlagSet) func(Env, []string) int {
 	conc := fs.String("concurrency", "", "on demand: requests one replica takes at once before another starts, 1 to 1000 (default 80)")
 	sleepAfter := fs.String("sleep-after", "", "on demand: quiet time before a replica stops, 30s to 1h (default 60s; billed)")
 	reqTimeout := fs.String("request-timeout", "", "the longest a request may take, cold start included, 1s to 1h (default 300s)")
+	cpuType := fs.String("cpu-type", "", "advanced: auto (shared vCPUs billed on use, the default) or dedicated (vCPUs held for each replica, billed on --cpu)")
+	gpu := fs.String("gpu", "", "advanced: none, a16, l4 or a100: one whole GPU per replica (dcloud gpus lists them; always on only)")
 	return func(env Env, args []string) int {
 		given := map[string]bool{}
 		fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
@@ -303,12 +305,43 @@ func scaleFlags(fs *flag.FlagSet) func(Env, []string) int {
 			if (given["min"] || given["max"]) && lo > hi {
 				return a.refuse("invalid_scale", fmt.Sprintf("--min (%d) must be at most --max (%d).", lo, hi))
 			}
+			if given["cpu-type"] {
+				switch t := strings.ToLower(strings.TrimSpace(*cpuType)); t {
+				case "auto", "dedicated":
+					body["cpu_type"] = t
+				default:
+					return a.refuse("invalid_cpu_type", "--cpu-type is auto or dedicated.")
+				}
+			}
+			if given["gpu"] {
+				switch t := strings.ToLower(strings.TrimSpace(*gpu)); t {
+				case "none", "off", "":
+					body["gpu_type"] = "none"
+				case "a16", "l4", "a100":
+					if set.HasVolume {
+						return a.refuse("invalid_gpu", svc.Name+" has a volume: a GPU service can't have one (each replica runs on its own rented GPU machine).")
+					}
+					mode := set.Mode
+					if m, ok := body["scale_mode"].(string); ok {
+						mode = m
+					}
+					if mode == "on_demand" {
+						return a.refuse("invalid_gpu", "A GPU service is always on for now: add --mode always-on.")
+					}
+					body["gpu_type"], body["gpu_count"] = t, 1
+				default:
+					return a.refuse("invalid_gpu", "--gpu is none, a16, l4 or a100 (dcloud gpus lists what each region has).")
+				}
+			}
+			if body["scale_mode"] == "on_demand" && set.GPUType != "" && set.GPUType != "none" && body["gpu_type"] != "none" {
+				return a.refuse("invalid_scale", svc.Name+" has a GPU: GPU services are always on for now.")
+			}
 			if body["scale_mode"] == "on_demand" && set.HasVolume {
 				return a.refuse("invalid_scale", svc.Name+" has a volume: a service with a volume stays always on.")
 			}
 			if len(body) == 1 {
 				if given["redeploy"] {
-					return a.refuse("usage", "Give --cpu, --memory, --disk, --replicas, --mode, a scaling or an autoscale flag with --redeploy.")
+					return a.refuse("usage", "Give --cpu, --memory, --disk, --replicas, --cpu-type, --gpu, --mode, a scaling or an autoscale flag with --redeploy.")
 				}
 				return printScale(a, svc.Name, set)
 			}
@@ -352,6 +385,14 @@ type scaleSettings struct {
 	UpPct      int     `json:"-"`
 	DownPct    int     `json:"-"`
 	HasVolume  bool    `json:"has_volume"`
+	// advanced (an older API leaves these out: auto, none)
+	CPUType string `json:"cpu_type"`
+	GPUType string `json:"gpu_type"`
+	GPU     *struct {
+		Type     string `json:"type"`
+		Waiting  bool   `json:"waiting"`
+		WaitingS int    `json:"waiting_s"`
+	} `json:"gpu"`
 	// on demand (an older API leaves these out: always on, and the defaults below)
 	Mode        string   `json:"scale_mode"`
 	ScaleMinRaw *flexNum `json:"scale_min"`
@@ -382,6 +423,12 @@ func (s *scaleSettings) UnmarshalJSON(b []byte) error {
 	}
 	if s.Mode == "" {
 		s.Mode = "always_on"
+	}
+	if s.CPUType == "" {
+		s.CPUType = "auto"
+	}
+	if s.GPUType == "" {
+		s.GPUType = "none"
 	}
 	for _, x := range []struct {
 		raw *flexNum
@@ -463,6 +510,7 @@ func printScale(a *App, name string, s scaleSettings) error {
 	if a.JSON {
 		a.P.Result(map[string]any{"service": name, "cpu_millis": int(s.CPUMillis), "memory_mb": int(s.MemoryMB), "disk_mb": int(s.DiskMB), "replicas": int(s.Replicas),
 			"autoscale_enabled": on, "autoscale_up_pct": s.UpPct, "autoscale_down_pct": s.DownPct, "autoscale_min_mb": lo, "autoscale_max_mb": hi,
+			"cpu_type": s.CPUType, "gpu_type": s.GPUType,
 			"scale_mode": s.Mode, "scale_min": s.ScaleMin, "scale_max": s.ScaleMax, "scale_concurrency": s.Concurrency, "scale_sleep_after_s": s.SleepAfterS, "request_timeout_s": s.TimeoutS})
 		return nil
 	}
@@ -474,6 +522,19 @@ func printScale(a *App, name string, s scaleSettings) error {
 		return nil
 	}
 	a.say("%s: always on, %dm CPU, %d MB memory, %d MB disk per replica; %d replica(s) in the project's region.", name, int(s.CPUMillis), int(s.MemoryMB), int(s.DiskMB), max(int(s.Replicas), 1))
+	if s.CPUType == "dedicated" || s.GPUType != "none" {
+		line := "Advanced: CPU type " + s.CPUType
+		if s.CPUType == "dedicated" {
+			line += " (billed on the CPU limit)"
+		}
+		if s.GPUType != "none" {
+			line += ", GPU " + strings.ToUpper(s.GPUType) + " (one whole GPU per replica, billed per second)"
+		}
+		a.say("%s.", line)
+		if s.GPU != nil && s.GPU.Waiting {
+			a.say("  Waiting for a GPU machine (%ds so far; it usually takes about 10 minutes).", s.GPU.WaitingS)
+		}
+	}
 	if !on {
 		a.say("Memory autoscaling: off (every replica keeps %d MB).", int(s.MemoryMB))
 		return nil

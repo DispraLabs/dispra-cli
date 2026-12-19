@@ -541,3 +541,50 @@ func TestScaleOnDemandRefusedWithVolume(t *testing.T) {
 		t.Fatalf("on demand with a volume: %d %q", code, errOut)
 	}
 }
+
+func TestScaleCPUTypeAndGPU(t *testing.T) {
+	f := newFakeAPI(t)
+	f.on("GET /v1/cloud/services/svc_1/settings", map[string]any{"generation": "7", "cpu_millis": "4000", "memory_mb": "16384", "disk_mb": "1024", "replicas": 1,
+		"cpu_type": "dedicated", "gpu_type": "l4", "gpu_count": 1})
+	f.on("PATCH /v1/cloud/services/svc_1/settings", map[string]any{"generation": 8, "apply": "needs_redeploy"})
+	code, out, errOut := f.dcloud(t, "scale", "api")
+	if code != 0 || !strings.Contains(out+errOut, "CPU type dedicated") || !strings.Contains(out+errOut, "GPU L4") {
+		t.Fatalf("show: %d %q %q", code, out, errOut)
+	}
+	for _, bad := range [][]string{{"--cpu-type", "fast"}, {"--gpu", "h100"}, {"--gpu", "a16", "--mode", "on-demand"}, {"--mode", "on-demand"}} {
+		if code, out, errOut := f.dcloud(t, append([]string{"scale", "api"}, bad...)...); code == 0 {
+			t.Errorf("%v: exit 0 %q %q", bad, out, errOut)
+		}
+	}
+	if len(f.called("PATCH")) != 0 {
+		t.Fatal("a refused flag was sent")
+	}
+	if code, _, errOut := f.dcloud(t, "scale", "api", "--cpu-type", "auto", "--gpu", "A100"); code != 0 {
+		t.Fatalf("set: %d %s", code, errOut)
+	}
+	b := f.body(t, "PATCH /v1/cloud/services/svc_1/settings", 0)
+	if b["cpu_type"] != "auto" || b["gpu_type"] != "a100" || b["gpu_count"] != 1.0 {
+		t.Fatalf("body: %v", b)
+	}
+	if code, _, errOut := f.dcloud(t, "scale", "api", "--gpu", "none", "--mode", "on-demand"); code != 0 {
+		t.Fatalf("dropping the GPU allows on demand: %d %s", code, errOut)
+	}
+}
+
+func TestScaleGPURefusedWithVolume(t *testing.T) {
+	f := newFakeAPI(t)
+	f.on("GET /v1/cloud/services/svc_1/settings", map[string]any{"generation": "7", "cpu_millis": "500", "memory_mb": "1024", "replicas": 1, "has_volume": true})
+	if code, _, errOut := f.dcloud(t, "scale", "api", "--gpu", "l4"); code == 0 || !strings.Contains(errOut, "volume") {
+		t.Fatalf("GPU with a volume: %d %q", code, errOut)
+	}
+}
+
+func TestGPUs(t *testing.T) {
+	f := newFakeAPI(t)
+	f.on("GET /v1/cloud/regions/india/gpus", map[string]any{"region": "india", "gpus": []any{map[string]any{"gpu_type": "l4", "name": "NVIDIA L4", "vram_mb": 24576,
+		"limit_cpu_millis": 3000, "limit_memory_mb": 12288, "in_stock": true}}})
+	code, out, errOut := f.dcloud(t, "gpus", "india")
+	if code != 0 || !strings.Contains(out, "NVIDIA L4") || !strings.Contains(out, "24 GB") || !strings.Contains(out, "₹95/h") {
+		t.Fatalf("gpus: %d %q %q", code, out, errOut)
+	}
+}
