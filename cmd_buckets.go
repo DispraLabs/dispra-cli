@@ -1,12 +1,15 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/DispraLabs/dispra-cli/internal/api"
 )
 
 // Object storage buckets (cloud-core 0070): S3-compatible, reached at the region's endpoint with keys of their own. A bucket is a variable owner
@@ -262,7 +265,7 @@ func (a *App) bucketDelete(b bucket) error {
 		return err
 	}
 	var out map[string]any
-	if err := a.do("DELETE", "/buckets/"+esc(b.Bkt), map[string]any{"confirm_name": b.Name}, &out); err != nil {
+	if err := a.doAdmin("DELETE", "/buckets/"+esc(b.Bkt), map[string]any{"confirm_name": b.Name}, &out); err != nil {
 		return err
 	}
 	if a.JSON {
@@ -338,7 +341,7 @@ func (a *App) bucketKeyCreate(b bucket, name, perm, prefix, expires string) erro
 		body["expires_at"] = expires
 	}
 	var k bucketKey
-	if err := a.do("POST", "/buckets/"+esc(b.Bkt)+"/keys", body, &k); err != nil {
+	if err := a.doAdmin("POST", "/buckets/"+esc(b.Bkt)+"/keys", body, &k); err != nil {
 		return err
 	}
 	if a.JSON {
@@ -372,7 +375,7 @@ func (a *App) bucketKeyRevoke(b bucket, key string) error {
 		return err
 	}
 	var out map[string]any
-	if err := a.do("DELETE", "/buckets/"+esc(b.Bkt)+"/keys/"+esc(id), nil, &out); err != nil {
+	if err := a.doAdmin("DELETE", "/buckets/"+esc(b.Bkt)+"/keys/"+esc(id), nil, &out); err != nil {
 		return err
 	}
 	if a.JSON {
@@ -470,5 +473,20 @@ func (a *App) bucketUsage(b bucket, rng string) error {
 		{"uploads", size(s.IngressBytes) + " (free)"},
 		{"requests", strconv.FormatInt(s.Requests, 10) + " (free)"},
 	})
+	return nil
+}
+
+// doAdmin is do for the bucket routes that need a project admin (keys, delete). A dcloud login capped below admin (the default is developer)
+// gets the way forward instead of the generic "this sign-in can't do that".
+func (a *App) doAdmin(method, path string, body, outv any) error {
+	err := a.cl.Do(a.ctx, method, path, body, outv)
+	var ae *api.Error
+	if errors.As(err, &ae) && strings.EqualFold(ae.Code, "cli_role_cap") {
+		return a.refuse("admin_sign_in_required", "Bucket keys and deleting a bucket need an Admin sign-in, and this one is limited below that. "+
+			"Run `dcloud login` again and allow Admin when you approve it, or use the dashboard. To give a service a key, `dcloud bucket link` works with this sign-in.")
+	}
+	if err != nil {
+		return a.apiFail(err)
+	}
 	return nil
 }
