@@ -196,6 +196,8 @@ Variables, domains and dcloud.yaml:
 - Never print, log or commit secret values.
 - ` + "`dcloud domain add <service> <domain> --json`" + ` answers the DNS records to create: give them to the person, then run
   ` + "`dcloud domain verify <domain> --json`" + ` once they're set. ` + "`dcloud domains --json`" + ` lists them.
+- To use another service's address in a variable, reference its endpoint by name: ` + "`{{ db.$URL.private }}`" + ` (the URL), or
+  ` + "`.$HOST`" + `, ` + "`.$PORT`" + `, ` + "`.$PROTOCOL`" + `. ` + "`dcloud domains --json`" + ` shows each endpoint's ` + "`label`" + `. Quote such values in single quotes.
 - ` + "`dcloud.yaml`" + ` describes the environment. Run ` + "`dcloud plan --json`" + ` and read the changes before ` + "`dcloud apply`" + `.
 - Templates: ` + "`dcloud templates <words> --json`" + ` searches the Marketplace, ` + "`dcloud template <slug> --json`" + ` reads one, and
   ` + "`dcloud import <slug> --json`" + ` answers the import plan (exit 2): show it to the person, add ` + "`--yes`" + ` once they approve.

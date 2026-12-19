@@ -55,7 +55,11 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 		// the response envelope, as prethm-api writes it: a list page's next_cursor goes to metadata.pagination
 		md := map[string]any{"request_id": "req_test"}
 		if status >= 300 {
-			_ = json.NewEncoder(w).Encode(map[string]any{"data": data, "code": "RESOURCE_NOT_FOUND", "message": "no route " + key, "metadata": md})
+			code, msg := "RESOURCE_NOT_FOUND", "no route "+key
+			if e, isErr := data.(apiErr); isErr { // a route that answers a business error
+				code, msg, data = e.Code, e.Message, nil
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": data, "code": code, "message": msg, "metadata": md})
 			return
 		}
 		if m, isMap := data.(map[string]any); isMap {
@@ -74,6 +78,9 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 	t.Cleanup(f.Close)
 	return f
 }
+
+// apiErr is a fake route's business error (with a status >= 300 from a func route).
+type apiErr struct{ Code, Message string }
 
 func (f *fakeAPI) on(key string, data any) { f.mu.Lock(); f.routes[key] = data; f.mu.Unlock() }
 
@@ -304,6 +311,55 @@ func TestDomainVerifyFindsID(t *testing.T) {
 	}
 	if code, _, _ := f.dcloud(t, "domain", "verify", "nope.example.com"); code != 1 {
 		t.Errorf("unknown domain exit %d", code)
+	}
+}
+
+// Reference names: the list shows $URL.<label>, domain add sends --label, and rename finds the endpoint by its name (case ignored).
+func TestEndpointReferenceNames(t *testing.T) {
+	f := newFakeAPI(t)
+	f.on("GET /v1/cloud/services/svc_1/endpoints", map[string]any{"endpoints": []any{
+		map[string]any{"id": "pn_1", "type": "private", "address": "api-k.internal.dispracloud.app", "port": 5432, "label": "private"}}})
+	code, out, e := f.dcloud(t, "domains", "api")
+	if code != 0 || !strings.Contains(out, "$URL.private") || !strings.Contains(out, "REFERENCE") {
+		t.Fatalf("domains exit %d out %q err %q", code, out, e)
+	}
+	f.on("POST /v1/cloud/services/svc_1/domains", map[string]any{"dom": "dom_8", "domain": "shop.acme.com", "status": "pending_dns"})
+	if code, _, e := f.dcloud(t, "domain", "add", "api", "shop.acme.com", "--label", "site"); code != 0 {
+		t.Fatalf("add exit %d %s", code, e)
+	}
+	if b := f.body(t, "POST /v1/cloud/services/svc_1/domains", 0); b["label"] != "site" {
+		t.Errorf("add body %v", b)
+	}
+	f.on("PATCH /v1/cloud/services/svc_1/endpoints/pn_1", map[string]any{"id": "pn_1", "label": "db"})
+	code, out, e = f.dcloud(t, "domain", "rename", "api", "PRIVATE", "db")
+	if code != 0 || !strings.Contains(out+e, "{{ api.$URL.db }}") {
+		t.Fatalf("rename exit %d out %q err %q", code, out, e)
+	}
+	if b := f.body(t, "PATCH /v1/cloud/services/svc_1/endpoints/pn_1", 0); b["label"] != "db" {
+		t.Errorf("rename body %v", b)
+	}
+	if code, _, _ := f.dcloud(t, "domain", "rename", "api", "nope", "db"); code != 1 {
+		t.Errorf("unknown name exit %d", code)
+	}
+	if code, _, _ := f.dcloud(t, "domain", "rename", "api", "private", "a.b"); code == 0 {
+		t.Errorf("bad name accepted")
+	}
+	// domain remove is refused while variables use it, naming them; --force removes it anyway
+	f.on("GET /v1/cloud/services/svc_1/endpoints", map[string]any{"endpoints": []any{
+		map[string]any{"id": "dom_8", "type": "public_http", "address": "shop.acme.com", "custom": true, "label": "site"}}})
+	f.on("DELETE /v1/cloud/domains/dom_8", func(r *http.Request) (int, any) {
+		if r.URL.Query().Get("force") == "true" {
+			return 200, map[string]any{"status": "removed"}
+		}
+		return 409, apiErr{"ENDPOINT_IN_USE", "Variables still use this endpoint."}
+	})
+	f.on("GET /v1/cloud/services/svc_1/endpoints/dom_8/users", map[string]any{"label": "site", "variables": []any{"web.SHOP_URL"}, "services": []any{"web"}})
+	code, out, e = f.dcloud(t, "--yes", "domain", "remove", "shop.acme.com")
+	if code != 1 || !strings.Contains(out+e, "web.SHOP_URL") || !strings.Contains(out+e, "{{ api.$URL.site }}") || !strings.Contains(out+e, "--force") {
+		t.Fatalf("in use: exit %d out %q err %q", code, out, e)
+	}
+	if code, out, e := f.dcloud(t, "--yes", "domain", "remove", "shop.acme.com", "--force"); code != 0 {
+		t.Fatalf("force: exit %d out %q err %q", code, out, e)
 	}
 }
 

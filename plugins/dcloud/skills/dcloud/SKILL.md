@@ -73,6 +73,9 @@ Other deployment commands: `dcloud redeploy <service>` (the live build again, fo
 - Never print, log, echo or commit secret values. Prefer asking the person to set secrets themselves.
 - Domains: `dcloud domain add <service> <domain> --json` answers the DNS records to create. Give them to the person, then
   `dcloud domain verify <domain> --json` once they're set. `dcloud domains --json` lists them with their state.
+- Another service's address in a variable: reference its endpoint by name, `{{ db.$URL.private }}` for the URL, or `.$HOST`,
+  `.$PORT`, `.$PROTOCOL` for a part. `dcloud domains --json` shows each endpoint's `label`; `dcloud domain rename <service>
+  <name> <new-name>` renames one and rewrites its references. Put such values in single quotes so the shell keeps `$URL`.
 - `dcloud.yaml` describes an environment (services, variables, domains, volumes). `dcloud config validate` checks the file,
   `dcloud config export` writes the current environment as one. Always run `dcloud plan --json` and read the changes before
   `dcloud apply`; `apply --prune` also deletes what the file leaves out.
