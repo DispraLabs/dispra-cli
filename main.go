@@ -1,5 +1,5 @@
 // Command dcloud is the Dispra Cloud CLI, for people and for AI agents: everything inside a project of a workspace (services, deployments,
-// logs, shells, variables, volumes, domains, environments, and dcloud.yaml). Creating projects, people, billing and workspace settings are
+// logs, shells, variables, volumes, buckets, domains, environments, and dcloud.yaml). Creating projects, people, billing and workspace settings are
 // the dashboard's.
 package main
 
@@ -126,6 +126,8 @@ func init() {
 		"vars":         {"vars [list|set K=V...|unset K...|import .env|pull [file]] [--service s]", "variables (the environment's, or a service's); put a value with {{ svc.$URL.name }} in single quotes so the shell keeps $URL", varsFlags},
 		"volumes":      {"volumes", "the environment's volumes", noFlags(cmdVolumes)},
 		"volume":       {"volume create <name> --size 10Gi | attach <name> <service> <path> | backup <name> | restore <name> <bkp_...>", "manage a volume", volumeFlags},
+		"buckets":      {"buckets", "the environment's object storage buckets (S3-compatible)", noFlags(cmdBuckets)},
+		"bucket":       {"bucket create <name> --region india|us [--public] | show | public on|off | quota 50Gi|none | delete | keys | key create|revoke | link <service> | unlink <service> | usage", "manage a bucket: its files, keys and links to services", bucketFlags},
 		"domains":      {"domains [service]", "endpoints and custom domains, with the reference name variables use ({{ svc.$URL.name }})", noFlags(cmdDomains)},
 		"domain":       {"domain add <service> <domain> [--label name] | rename <service> <name> <new-name> | remove <domain> [--force] | verify <domain>", "manage a custom domain, or rename an endpoint's reference", domainFlags},
 		"plan":         {"plan [-f dcloud.yaml] [--prune]", "what applying dcloud.yaml would change", configFlags("plan")},
