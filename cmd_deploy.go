@@ -198,7 +198,7 @@ func scaleFlags(fs *flag.FlagSet) func(Env, []string) int {
 	mode := fs.String("mode", "", "scaling: always-on (replicas run all the time) or on-demand (started by requests, asleep when idle)")
 	odMin := fs.String("min", "", "on demand: replicas kept awake with no requests, 0 to 100 (default 0: it sleeps)")
 	odMax := fs.String("max", "", "on demand: most replicas in each region, 1 to 100 (default 10)")
-	conc := fs.String("concurrency", "", "on demand: requests one replica takes at once before another starts, 1 to 1000 (default 80)")
+	conc := fs.String("concurrency", "", "on demand: concurrent requests per replica (in flight at the same time, not per second) before another starts, 1 to 1000 (default 80)")
 	sleepAfter := fs.String("sleep-after", "", "on demand: quiet time before a replica stops, 30s to 1h (default 60s; billed)")
 	reqTimeout := fs.String("request-timeout", "", "the longest a request may take, cold start included, 1s to 1h (default 300s)")
 	cpuType := fs.String("cpu-type", "", "advanced: auto (shared vCPUs billed on use, the default) or dedicated (vCPUs held for each replica, billed on --cpu)")
@@ -528,7 +528,7 @@ func printScale(a *App, name string, s scaleSettings) error {
 	}
 	if s.Mode == "on_demand" {
 		a.say("%s: on demand, %dm CPU, %d MB memory, %d MB disk per replica.", name, int(s.CPUMillis), int(s.MemoryMB), int(s.DiskMB))
-		a.say("  %d to %d replicas in each region, a new one when replicas each have %d requests at once.", s.ScaleMin, s.ScaleMax, s.Concurrency)
+		a.say("  %d to %d replicas in each region, a new one when replicas each have %d concurrent requests.", s.ScaleMin, s.ScaleMax, s.Concurrency)
 		a.say("  Sleeps after %ds with no requests; a request may take %ds, cold start included.", s.SleepAfterS, s.TimeoutS)
 		a.say("  Billed per second while replicas are awake, plus ₹30 per million requests.")
 		return nil
