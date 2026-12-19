@@ -1,9 +1,14 @@
 package main
 
 import (
+	"flag"
 	"fmt"
+	"regexp"
 	"strings"
 )
+
+// labelRe is an endpoint's reference name ({{ <service>.$URL.<label> }}): the service name rule.
+var labelRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$`)
 
 type endpoint struct {
 	ID       string `json:"id"`
@@ -15,6 +20,7 @@ type endpoint struct {
 	Custom   bool   `json:"custom"`
 	Verified *bool  `json:"verified"`
 	State    string `json:"state"`
+	Label    string `json:"label"` // its name in references: {{ <service>.$URL.<label> }}; "" for a replica address
 }
 
 func (a *App) endpoints(svc string) ([]endpoint, error) {
@@ -71,9 +77,14 @@ func cmdDomains(env Env, args []string) int {
 			if r.Custom {
 				kind = "custom"
 			}
-			rows = append(rows, []string{r.Service, r.Address, kind, fmt.Sprint(r.Port), dash(domainState(r.endpoint)), r.ID})
+			ref := ""
+			if r.Label != "" {
+				ref = "$URL." + r.Label
+			}
+			rows = append(rows, []string{r.Service, dash(ref), r.Address, kind, fmt.Sprint(r.Port), dash(domainState(r.endpoint)), r.ID})
 		}
-		a.table([]string{"SERVICE", "ADDRESS", "TYPE", "PORT", "STATE", "ID"}, rows)
+		a.table([]string{"SERVICE", "REFERENCE", "ADDRESS", "TYPE", "PORT", "STATE", "ID"}, rows)
+		a.say("Use an address in a variable as {{ <service>.$URL.<name> }}, or .$HOST, .$PORT, .$PROTOCOL for a part.")
 		return nil
 	})
 }
@@ -104,20 +115,38 @@ type customDomain struct {
 	Records []domainRecord `json:"records"`
 }
 
-// cmdDomain: add <service> <domain>, remove <domain>, verify <domain>.
-func cmdDomain(env Env, args []string) int {
+// domainFlags: add <service> <domain> [--label name], rename <service> <name> <new-name>, remove <domain>, verify <domain>.
+func domainFlags(fs *flag.FlagSet) func(Env, []string) int {
+	label := fs.String("label", "", "add: the domain's reference name, {{ <service>.$URL.<name> }} (default custom, custom-2, ...)")
+	return func(env Env, args []string) int { return cmdDomain(env, args, *label) }
+}
+
+func cmdDomain(env Env, args []string, label string) int {
 	sub := arg(args, 0)
-	if !(sub == "add" && len(args) == 3 || (sub == "remove" || sub == "verify") && len(args) == 2) {
-		return env.P.Refuse(refusal("usage", "usage: dcloud domain add <service> <domain> | remove <domain> | verify <domain>"))
+	usage := "usage: dcloud domain add <service> <domain> [--label name] | rename <service> <name> <new-name> | remove <domain> | verify <domain>"
+	if !(sub == "add" && len(args) == 3 || sub == "rename" && len(args) == 4 || (sub == "remove" || sub == "verify") && len(args) == 2) {
+		return env.P.Refuse(refusal("usage", usage))
+	}
+	for _, l := range []string{label, map[bool]string{true: arg(args, 3)}[sub == "rename"]} {
+		if l != "" && !labelRe.MatchString(l) {
+			return env.P.Refuse(refusal("invalid_label", "A reference name is 1 to 63 letters, digits, - and _, starting with a letter or digit."))
+		}
 	}
 	return withTarget(env, func(a *App) error {
+		if sub == "rename" {
+			return a.renameEndpoint(args[1], args[2], args[3])
+		}
 		if sub == "add" {
 			svc, err := a.service(args[1])
 			if err != nil {
 				return err
 			}
+			body := map[string]any{"domain": hostname(args[2])}
+			if label != "" {
+				body["label"] = label
+			}
 			var d customDomain
-			if err := a.do("POST", "/services/"+esc(svc.Svc)+"/domains", map[string]any{"domain": hostname(args[2])}, &d); err != nil {
+			if err := a.do("POST", "/services/"+esc(svc.Svc)+"/domains", body, &d); err != nil {
 				return err
 			}
 			a.showDomain(d, fmt.Sprintf("Added %s to %s. Create these DNS records, then run dcloud domain verify %s:", d.Domain, svc.Name, d.Domain))
@@ -149,6 +178,33 @@ func cmdDomain(env Env, args []string) int {
 		a.showDomain(d, fmt.Sprintf("%s: %s %s", d.Domain, d.Status, d.Message))
 		return nil
 	})
+}
+
+// renameEndpoint renames the endpoint of service named from (case ignored) to to; the API rewrites every reference to it.
+func (a *App) renameEndpoint(svcName, from, to string) error {
+	svc, err := a.service(svcName)
+	if err != nil {
+		return err
+	}
+	eps, err := a.endpoints(svc.Svc)
+	if err != nil {
+		return err
+	}
+	for _, e := range eps {
+		if e.Label != "" && strings.EqualFold(e.Label, from) {
+			var out endpoint
+			if err := a.do("PATCH", "/services/"+esc(svc.Svc)+"/endpoints/"+esc(e.ID), map[string]any{"label": to}, &out); err != nil {
+				return err
+			}
+			if a.JSON {
+				a.P.Result(map[string]any{"status": "renamed", "service": svc.Name, "endpoint": out.ID, "label": out.Label})
+			} else {
+				a.say("Renamed %s's %s to %s. Variables now use {{ %s.$URL.%s }}.", svc.Name, from, out.Label, svc.Name, out.Label)
+			}
+			return nil
+		}
+	}
+	return a.refuse("endpoint_not_found", fmt.Sprintf("%s has no address named %s. See dcloud domains %s.", svc.Name, from, svc.Name))
 }
 
 func (a *App) showDomain(d customDomain, title string) {

@@ -307,6 +307,38 @@ func TestDomainVerifyFindsID(t *testing.T) {
 	}
 }
 
+// Reference names: the list shows $URL.<label>, domain add sends --label, and rename finds the endpoint by its name (case ignored).
+func TestEndpointReferenceNames(t *testing.T) {
+	f := newFakeAPI(t)
+	f.on("GET /v1/cloud/services/svc_1/endpoints", map[string]any{"endpoints": []any{
+		map[string]any{"id": "pn_1", "type": "private", "address": "api-k.internal.dispracloud.app", "port": 5432, "label": "private"}}})
+	code, out, e := f.dcloud(t, "domains", "api")
+	if code != 0 || !strings.Contains(out, "$URL.private") || !strings.Contains(out, "REFERENCE") {
+		t.Fatalf("domains exit %d out %q err %q", code, out, e)
+	}
+	f.on("POST /v1/cloud/services/svc_1/domains", map[string]any{"dom": "dom_8", "domain": "shop.acme.com", "status": "pending_dns"})
+	if code, _, e := f.dcloud(t, "domain", "add", "api", "shop.acme.com", "--label", "site"); code != 0 {
+		t.Fatalf("add exit %d %s", code, e)
+	}
+	if b := f.body(t, "POST /v1/cloud/services/svc_1/domains", 0); b["label"] != "site" {
+		t.Errorf("add body %v", b)
+	}
+	f.on("PATCH /v1/cloud/services/svc_1/endpoints/pn_1", map[string]any{"id": "pn_1", "label": "db"})
+	code, out, e = f.dcloud(t, "domain", "rename", "api", "PRIVATE", "db")
+	if code != 0 || !strings.Contains(out+e, "{{ api.$URL.db }}") {
+		t.Fatalf("rename exit %d out %q err %q", code, out, e)
+	}
+	if b := f.body(t, "PATCH /v1/cloud/services/svc_1/endpoints/pn_1", 0); b["label"] != "db" {
+		t.Errorf("rename body %v", b)
+	}
+	if code, _, _ := f.dcloud(t, "domain", "rename", "api", "nope", "db"); code != 1 {
+		t.Errorf("unknown name exit %d", code)
+	}
+	if code, _, _ := f.dcloud(t, "domain", "rename", "api", "private", "a.b"); code == 0 {
+		t.Errorf("bad name accepted")
+	}
+}
+
 // A folder that still has the file under its old name (dispra.yaml) is read, and the person is told to rename it.
 func TestPlanReadsTheOldFileNameAndSaysToRenameIt(t *testing.T) {
 	f := newFakeAPI(t)
