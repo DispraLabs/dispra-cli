@@ -59,7 +59,7 @@ func cmdGPUs(env Env, args []string) int {
 			return nil
 		}
 		a.table([]string{"REGION", "GPU", "NAME", "VRAM", "MOST CPU / MEMORY", "IN STOCK", "PRICE"}, rows)
-		a.say("Give a service one with: dcloud scale <service> --gpu l4 (always on; a new GPU machine takes about 10 minutes).")
+		a.say("Give a service one with: dcloud scale <service> --gpu %s (always on; a new GPU machine takes about 10 minutes).", rows[0][1])
 		return nil
 	})
 }
