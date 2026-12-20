@@ -16,8 +16,9 @@ type gpuOffer struct {
 	TypicalReadyS  int    `json:"typical_ready_s"`
 }
 
-// gpuRates are the published per-second rates (paise per GPU-second), shown beside the offer; the price book is the bill's truth.
-var gpuRates = map[string]string{"a16": "₹0.01722/s (₹62/h)", "l4": "₹0.02639/s (₹95/h)", "a100": "₹0.08306/s (₹299/h)"}
+// gpuRates are the published GPU prices, shown beside the offer: each GPU machine bills per started hour it is held; the price book is the
+// bill's truth.
+var gpuRates = map[string]string{"a16": "₹62/started hour", "l4": "₹95/started hour", "a100": "₹299/started hour"}
 
 // cmdGPUs lists the GPU types of the regions given (default: india and us).
 func cmdGPUs(env Env, args []string) int {

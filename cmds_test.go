@@ -602,7 +602,7 @@ func TestGPUs(t *testing.T) {
 	f.on("GET /v1/cloud/regions/india/gpus", map[string]any{"region": "india", "gpus": []any{map[string]any{"gpu_type": "l4", "name": "NVIDIA L4", "vram_mb": 24576,
 		"limit_cpu_millis": 3000, "limit_memory_mb": 12288, "in_stock": true}}})
 	code, out, errOut := f.dcloud(t, "gpus", "india")
-	if code != 0 || !strings.Contains(out, "NVIDIA L4") || !strings.Contains(out, "24 GB") || !strings.Contains(out, "₹95/h") {
+	if code != 0 || !strings.Contains(out, "NVIDIA L4") || !strings.Contains(out, "24 GB") || !strings.Contains(out, "₹95/started hour") {
 		t.Fatalf("gpus: %d %q %q", code, out, errOut)
 	}
 }
