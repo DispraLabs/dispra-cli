@@ -265,7 +265,7 @@ func (a *App) bucketDelete(b bucket) error {
 		return err
 	}
 	var out map[string]any
-	if err := a.doAdmin("DELETE", "/buckets/"+esc(b.Bkt)+"?confirm_name="+url.QueryEscape(b.Name), nil, &out); err != nil {
+	if err := a.doAdmin("Deleting a bucket", "DELETE", "/buckets/"+esc(b.Bkt)+"?confirm_name="+url.QueryEscape(b.Name), nil, &out); err != nil {
 		return err
 	}
 	if a.JSON {
@@ -476,13 +476,14 @@ func (a *App) bucketUsage(b bucket, rng string) error {
 	return nil
 }
 
-// doAdmin is do for the bucket route that needs a project admin (delete; keys are a developer's). A dcloud login capped below admin (the
-// default is developer) gets the way forward instead of the generic "this sign-in can't do that".
-func (a *App) doAdmin(method, path string, body, outv any) error {
+// doAdmin is do for a route that needs a project admin (deleting a bucket, an IP address or a VPC; bucket keys are a developer's). `what`
+// names the action ("Deleting a bucket"). A dcloud login capped below admin (the default is developer) gets the way forward instead of the
+// generic "this sign-in can't do that".
+func (a *App) doAdmin(what, method, path string, body, outv any) error {
 	err := a.cl.Do(a.ctx, method, path, body, outv)
 	var ae *api.Error
 	if errors.As(err, &ae) && strings.EqualFold(ae.Code, "cli_role_cap") {
-		return a.refuse("admin_sign_in_required", "Deleting a bucket needs an Admin sign-in, and this one is limited below that. "+
+		return a.refuse("admin_sign_in_required", what+" needs an Admin sign-in, and this one is limited below that. "+
 			"Run `dcloud login` again and allow Admin when you approve it, or delete it in the dashboard.")
 	}
 	if err != nil {

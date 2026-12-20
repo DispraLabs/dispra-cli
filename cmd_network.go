@@ -269,7 +269,7 @@ func ipFlags(fs *flag.FlagSet) func(Env, []string) int {
 				return err
 			}
 			var out map[string]any
-			if err := a.doAdmin("DELETE", "/ips/"+esc(ip.Pip)+"?confirm_name="+esc(ip.Name), nil, &out); err != nil {
+			if err := a.doAdmin("Releasing an IP address", "DELETE", "/ips/"+esc(ip.Pip)+"?confirm_name="+esc(ip.Name), nil, &out); err != nil {
 				return err
 			}
 			return a.result(out, "Released %s.", ip.Address)
@@ -353,7 +353,7 @@ func vpcFlags(fs *flag.FlagSet) func(Env, []string) int {
 					return err
 				}
 				var out map[string]any
-				if err := a.doAdmin("DELETE", "/vpcs/"+esc(v.VPC)+"?confirm_name="+esc(v.Name), nil, &out); err != nil {
+				if err := a.doAdmin("Deleting a VPC", "DELETE", "/vpcs/"+esc(v.VPC)+"?confirm_name="+esc(v.Name), nil, &out); err != nil {
 					return err
 				}
 				return a.result(out, "Deleted VPC %s.", v.Name)
