@@ -137,7 +137,7 @@ func TestLogsPage(t *testing.T) {
 	if len(calls) != 1 {
 		t.Fatalf("calls %v", calls)
 	}
-	for _, want := range []string{"env=env_1", "svc=svc_1", "q=boom", "limit=2", "phase=live"} {
+	for _, want := range []string{"env=env_1", "svc=svc_1", "q=boom", "limit=2", "phase=run"} {
 		if !strings.Contains(calls[0], want) {
 			t.Errorf("%s lacks %s", calls[0], want)
 		}

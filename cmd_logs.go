@@ -100,9 +100,10 @@ func logsFlags(fs *flag.FlagSet) func(Env, []string) int {
 	}
 }
 
-// logPage reads one page of the project logs (live output), narrowed to the environment and a service; it prints oldest first.
+// logPage reads one page of the project logs (a service's running output: phase run, its deploy and live lines, as the follow stream
+// shows them), narrowed to the environment and a service; it prints oldest first.
 func (a *App) logPage(svc string, limit int, cursor, search string, paged bool) error {
-	q := url.Values{"env": {a.env}, "limit": {strconv.Itoa(limit)}, "phase": {"live"}}
+	q := url.Values{"env": {a.env}, "limit": {strconv.Itoa(limit)}, "phase": {"run"}}
 	for k, v := range map[string]string{"svc": svc, "cursor": cursor, "q": search} {
 		if v != "" {
 			q.Set(k, v)
