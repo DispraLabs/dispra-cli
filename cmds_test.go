@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // fakeAPI is a /v1/cloud developer API with one project (prj_1), one environment (production, env_1) and one service (api, svc_1).
@@ -184,6 +185,31 @@ func TestLogsBuildStream(t *testing.T) {
 	}
 	if c := f.called("GET /v1/cloud/services/svc_1/deployments"); len(c) != 1 || !strings.Contains(c[0], "limit=1") {
 		t.Errorf("latest deployment call %v", c)
+	}
+}
+
+// A stream the server fails (500) before it ever opens ends at once with the error, instead of retrying silently for half a minute.
+func TestLogsStreamServerError(t *testing.T) {
+	f := newFakeAPI(t)
+	var mu sync.Mutex
+	hits := 0
+	inner := f.Config.Handler
+	f.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/logs/stream") {
+			inner.ServeHTTP(w, r)
+			return
+		}
+		mu.Lock()
+		hits++
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(500)
+		fmt.Fprint(w, `{"code":"internal","message":"Something went wrong on our side. Please try again in a moment.","metadata":{"request_id":"req_500"}}`)
+	})
+	start := time.Now()
+	code, _, errOut := f.dcloud(t, "logs", "api")
+	if code == 0 || !strings.Contains(errOut, "Something went wrong") || time.Since(start) > 3*time.Second || hits != 1 {
+		t.Fatalf("500: exit %d after %v, %d calls, err %q", code, time.Since(start), hits, errOut)
 	}
 }
 

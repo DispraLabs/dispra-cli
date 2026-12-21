@@ -103,11 +103,13 @@ type Event struct {
 }
 
 // Stream reads the SSE at path until ctx ends or the server ends it (an "end" event ends it too, after it is handed over). A dropped
-// connection is opened again after the last event id (Last-Event-ID), so nothing is missed or repeated.
+// connection is opened again after the last event id (Last-Event-ID), so nothing is missed or repeated. A refusal (4xx but 429) ends it
+// with that error, and so does a 500 before the stream ever opened: that is the server failing the request, not a dropped connection,
+// and retrying it only leaves the terminal silent.
 func (c *Client) Stream(ctx context.Context, path string, fn func(Event) error) error {
-	last, drops := "", 0
+	last, drops, opened := "", 0, false
 	for {
-		ended, err := c.streamOnce(ctx, path, last, func(e Event) error {
+		ended, err := c.streamOnce(ctx, path, last, &opened, func(e Event) error {
 			if e.ID != "" {
 				last = e.ID
 			}
@@ -118,7 +120,7 @@ func (c *Client) Stream(ctx context.Context, path string, fn func(Event) error) 
 			return nil
 		}
 		var ae *api.Error
-		if errors.As(err, &ae) && ae.Status != 429 && ae.Status < 500 {
+		if errors.As(err, &ae) && ((ae.Status != 429 && ae.Status < 500) || (!opened && ae.Status == 500)) {
 			return err
 		}
 		if drops++; drops > 10 {
@@ -134,7 +136,7 @@ func (c *Client) Stream(ctx context.Context, path string, fn func(Event) error) 
 
 var errEnd = errors.New("end")
 
-func (c *Client) streamOnce(ctx context.Context, path, lastID string, fn func(Event) error) (ended bool, err error) {
+func (c *Client) streamOnce(ctx context.Context, path, lastID string, opened *bool, fn func(Event) error) (ended bool, err error) {
 	tok, err := c.Bearer(ctx, "")
 	if err != nil {
 		return false, err
@@ -171,6 +173,7 @@ func (c *Client) streamOnce(ctx context.Context, path, lastID string, fn func(Ev
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
 		return false, api.ErrorFrom(resp, raw)
 	}
+	*opened = true
 	sc := bufio.NewScanner(resp.Body)
 	sc.Buffer(make([]byte, 64<<10), 4<<20)
 	var e Event
