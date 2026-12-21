@@ -30,3 +30,15 @@ jobs:
         run: gh release upload "$GITHUB_REF_NAME" dist/homebrew/Formula/dcloud.rb --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Tell DispraLabs/homebrew-tap to copy the new formula now (its sync workflow listens for dcloud-release) rather than at its next
+      # schedule, which GitHub runs hours late. TAP_DISPATCH_TOKEN is a fine-grained token for homebrew-tap alone, with Contents: read and
+      # write (what repository_dispatch needs). Without it the release still succeeds and brew catches up at the tap's schedule.
+      - name: Tell the Homebrew tap
+        env:
+          TAP_TOKEN: ${{ secrets.TAP_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$TAP_TOKEN" ]; then
+            echo "::warning::TAP_DISPATCH_TOKEN is not set: brew gets $GITHUB_REF_NAME at the tap's next scheduled sync (or run: gh workflow run sync -R DispraLabs/homebrew-tap)"
+            exit 0
+          fi
+          GH_TOKEN="$TAP_TOKEN" gh api -X POST repos/DispraLabs/homebrew-tap/dispatches -f event_type=dcloud-release -f "client_payload[tag]=$GITHUB_REF_NAME"
