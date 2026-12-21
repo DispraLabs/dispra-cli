@@ -24,6 +24,9 @@ type endpoint struct {
 	Verified *bool  `json:"verified"`
 	State    string `json:"state"`
 	Label    string `json:"label"` // its name in references: {{ <service>.$URL.<label> }}; "" for a replica address
+	// Transport is tcp or udp; ProxyProtocol: the edge sends PROXY v2 headers (public_tcp, public_udp).
+	Transport     string `json:"transport"`
+	ProxyProtocol bool   `json:"proxy_protocol"`
 }
 
 func (a *App) endpoints(svc string) ([]endpoint, error) {
@@ -84,9 +87,13 @@ func cmdDomains(env Env, args []string) int {
 			if r.Label != "" {
 				ref = "$URL." + r.Label
 			}
-			rows = append(rows, []string{r.Service, dash(ref), r.Address, kind, fmt.Sprint(r.Port), dash(domainState(r.endpoint)), r.ID})
+			tr := transportOf(r.endpoint)
+			if r.ProxyProtocol {
+				tr += "+proxy"
+			}
+			rows = append(rows, []string{r.Service, dash(ref), r.URL, kind, tr, fmt.Sprint(r.Port), dash(domainState(r.endpoint)), r.ID})
 		}
-		a.table([]string{"SERVICE", "REFERENCE", "ADDRESS", "TYPE", "PORT", "STATE", "ID"}, rows)
+		a.table([]string{"SERVICE", "REFERENCE", "ADDRESS", "TYPE", "TRANSPORT", "PORT", "STATE", "ID"}, rows)
 		a.say("Use an address in a variable as {{ <service>.$URL.<name> }}, or .$HOST, .$PORT, .$PROTOCOL for a part.")
 		return nil
 	})
