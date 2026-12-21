@@ -137,6 +137,7 @@ func init() {
 		"network":      {"network [service] [--subnet <vpc>/<subnet>|default] [--ip <static ip>|none]", "show or change a service's VPC, subnet and static IP", networkFlags},
 		"domains":      {"domains [service]", "endpoints and custom domains, with the reference name variables use ({{ svc.$URL.name }})", noFlags(cmdDomains)},
 		"domain":       {"domain add <service> <domain> [--label name] | rename <service> <name> <new-name> | remove <domain> [--force] | verify <domain>", "manage a custom domain, or rename an endpoint's reference", domainFlags},
+		"endpoint":     {"endpoint add <service> <public_http|public_tcp|public_udp|private> [--port N] [--transport tcp|udp] [--proxy-protocol on] | set <service> <name> [--port N] [--proxy-protocol on|off] | regenerate <service> <name> | remove <service> <name> [--force]", "add or change a generated address: HTTPS, TCP, UDP or private", endpointFlags},
 		"plan":         {"plan [-f dcloud.yaml] [--prune]", "what applying dcloud.yaml would change", configFlags("plan")},
 		"apply":        {"apply [-f dcloud.yaml] [--prune] [--no-deploy]", "apply dcloud.yaml (shows the plan, then asks)", configFlags("apply")},
 		"config":       {"config export | validate [-f dcloud.yaml]", "write the environment as dcloud.yaml, or check a file", configFlags("config")},
