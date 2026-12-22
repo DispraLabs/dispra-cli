@@ -29,6 +29,8 @@ type configPlan struct {
 	Changes   []planChange `json:"changes"`
 	Unmanaged []string     `json:"unmanaged"`
 	Warnings  []string     `json:"warnings"`
+	// MissingRepos: the services left out because the workspace's GitHub app can't read their repository
+	MissingRepos []missingRepo `json:"missing_repos,omitempty"`
 }
 
 // configFlags: plan and apply dcloud.yaml against the environment, export the environment as dcloud.yaml, or validate a file offline.
@@ -63,6 +65,9 @@ func configFlags(mode string) func(*flag.FlagSet) func(Env, []string) int {
 			return withTarget(env, func(a *App) error {
 				p, err := a.plan(cfg, *prune)
 				if err != nil {
+					return err
+				}
+				if p, err = a.connectMissing(cfg, p, *prune, mode == "apply"); err != nil {
 					return err
 				}
 				if mode == "plan" {

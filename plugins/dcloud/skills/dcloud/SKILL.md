@@ -1,6 +1,6 @@
 ---
 name: dcloud
-description: Work with Dispra Cloud through dcloud, the Dispra Cloud CLI. Use when the person wants to deploy a service to Dispra Cloud, check what is deployed or why a deployment failed, read build or runtime logs, set or list environment variables, add or verify a custom domain, change dcloud.yaml (plan and apply), start from a Marketplace template (search and import), or link a repository to a Dispra project. Also use when the repository has a .dcloud/ folder, a dcloud.yaml file, or an AGENTS.md or CLAUDE.md that mentions dcloud.
+description: Work with Dispra Cloud through dcloud, the Dispra Cloud CLI. Use when the person wants to deploy a service to Dispra Cloud, check what is deployed or why a deployment failed, read build or runtime logs, set or list environment variables, add or verify a custom domain, change dcloud.yaml (plan and apply), connect a GitHub repository, start from a Marketplace template (search and import), or link a repository to a Dispra project. Also use when the repository has a .dcloud/ folder, a dcloud.yaml file, or an AGENTS.md or CLAUDE.md that mentions dcloud.
 ---
 
 # Dispra Cloud with dcloud
@@ -79,6 +79,11 @@ Other deployment commands: `dcloud redeploy <service>` (the live build again, fo
 - `dcloud.yaml` describes an environment (services, variables, domains, volumes). `dcloud config validate` checks the file,
   `dcloud config export` writes the current environment as one. Always run `dcloud plan --json` and read the changes before
   `dcloud apply`; `apply --prune` also deletes what the file leaves out.
+- `code: GITHUB_NOT_CONNECTED` (exit 2, from `dcloud apply` or `dcloud github connect owner/repo --json`): Dispra can't read that GitHub
+  repository yet. Show the person the `action_url` and ask them to connect it there; once they say they have, run the same command
+  again: it waits up to 90 seconds and goes on. `dcloud plan --json` lists these repositories in `missing_repos`. `dcloud apply --yes`
+  applies the rest without them. `GITHUB_AWAITING_APPROVAL` means their GitHub organisation's owner has to approve the app first.
+  `dcloud github --json` lists the repositories Dispra can deploy.
 
 ## 6. Start from a template
 

@@ -30,6 +30,7 @@ type App struct {
 	envNm  string
 	prjNm  string
 	cancel func()
+	in     *bufio.Reader
 }
 
 // fail is a refusal already printed: its exit code.
@@ -277,11 +278,27 @@ func (a *App) confirm(question string) error {
 		return fail(a.P.Refuse(out.Refusal{Status: "action_required", Code: "confirmation_required", Message: question + " Run again with --yes to go ahead.", Action: "confirm"}))
 	}
 	fmt.Fprintf(os.Stderr, "%s [y/N] ", question)
-	line, _ := bufio.NewReader(a.Stdin).ReadString('\n')
+	line, _ := a.input().ReadString('\n')
 	if s := strings.ToLower(strings.TrimSpace(line)); s == "y" || s == "yes" {
 		return nil
 	}
 	return fail(a.P.Refuse(out.Refusal{Status: "refused", Code: "cancelled", Message: "Nothing changed."}))
+}
+
+// input is the person's answers, one reader for every question of the run (a second one would lose what the first read ahead).
+func (a *App) input() *bufio.Reader {
+	if a.in == nil {
+		a.in = bufio.NewReader(a.Stdin)
+	}
+	return a.in
+}
+
+// askYes asks Y/n: Enter is yes. Only for people (callers check agent mode and --json); no answer at all (end of input) is no.
+func (a *App) askYes(question string) bool {
+	fmt.Fprintf(os.Stderr, "%s [Y/n] ", question)
+	line, err := a.input().ReadString('\n')
+	s := strings.ToLower(strings.TrimSpace(line))
+	return s == "y" || s == "yes" || (s == "" && err == nil)
 }
 
 // choose asks for one of options by number (people only).
@@ -292,7 +309,7 @@ func (a *App) choose(prompt string, options []string) (int, error) {
 	for i, o := range options {
 		fmt.Fprintf(os.Stderr, "  %d) %s\n", i+1, o)
 	}
-	r := bufio.NewReader(a.Stdin)
+	r := a.input()
 	for {
 		fmt.Fprintf(os.Stderr, "%s [1-%d]: ", prompt, len(options))
 		line, err := r.ReadString('\n')
