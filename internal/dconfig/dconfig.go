@@ -119,7 +119,7 @@ func Find(dir string) (string, error) {
 		}
 		parent := filepath.Dir(d)
 		if parent == d {
-			return "", fmt.Errorf("no %s here or in a folder above (write one, or run dcloud config export > %s)", FileName, FileName)
+			return "", fmt.Errorf("no %s here or in a folder above (write one with dcloud init, or run dcloud config export > %s)", FileName, FileName)
 		}
 		d = parent
 	}

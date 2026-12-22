@@ -34,6 +34,11 @@ and, in a terminal, prints one line when there is one; never with `--json`, in a
     dcloud deploy api --wait  # deploy and follow it until it is live
     dcloud help               # every command
 
+Start a `dcloud.yaml` from the folder you are in (its GitHub repository and branch, a name and a port), then apply it:
+
+    dcloud init
+    dcloud apply
+
 A service built from GitHub deploys on every push to its branch once Dispra can read the repository:
 
     dcloud github connect     # connect this folder's origin: opens the browser, then goes on here
