@@ -199,6 +199,9 @@ Variables, domains and dcloud.yaml:
 - To use another service's address in a variable, reference its endpoint by name: ` + "`{{ db.$URL.private }}`" + ` (the URL), or
   ` + "`.$HOST`" + `, ` + "`.$PORT`" + `, ` + "`.$PROTOCOL`" + `. ` + "`dcloud domains --json`" + ` shows each endpoint's ` + "`label`" + `. Quote such values in single quotes.
 - ` + "`dcloud.yaml`" + ` describes the environment. Run ` + "`dcloud plan --json`" + ` and read the changes before ` + "`dcloud apply`" + `.
+- ` + "`GITHUB_NOT_CONNECTED`" + ` (exit 2; ` + "`dcloud plan --json`" + ` lists such repositories in ` + "`missing_repos`" + `): Dispra can't read the GitHub
+  repository yet. Show the person the ` + "`action_url`" + `; once they have connected it, run the same command again. ` + "`dcloud github connect owner/repo --json`" + `
+  does the same for one repository.
 - Templates: ` + "`dcloud templates <words> --json`" + ` searches the Marketplace, ` + "`dcloud template <slug> --json`" + ` reads one, and
   ` + "`dcloud import <slug> --json`" + ` answers the import plan (exit 2): show it to the person, add ` + "`--yes`" + ` once they approve.
 

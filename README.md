@@ -34,6 +34,13 @@ and, in a terminal, prints one line when there is one; never with `--json`, in a
     dcloud deploy api --wait  # deploy and follow it until it is live
     dcloud help               # every command
 
+A service built from GitHub deploys on every push to its branch once Dispra can read the repository:
+
+    dcloud github connect     # connect this folder's origin: opens the browser, then goes on here
+    dcloud github             # the repositories Dispra can deploy
+
+`dcloud plan` and `dcloud apply` notice a repository in `dcloud.yaml` that isn't connected yet and offer the same.
+
 Start from a template on the [Marketplace](https://dispralabs.com/cloud/templates):
 
     dcloud templates postgres          # search (--tag t filters)
@@ -81,6 +88,7 @@ From a terminal: `claude plugin marketplace add DispraLabs/dispra-cli && claude 
 - `DCLOUD_TOKEN` - a project's developer key, used instead of the sign-in (CI).
 - `DCLOUD_API_URL` (or `DISPRA_API_URL`) - API base, default `https://api.dispralabs.com`. Must be `https` unless the host is
   `localhost`, `127.0.0.1` or `::1`.
+- `DCLOUD_APP_URL` - the dashboard, default `https://cloud.dispralabs.com`. Links to connect GitHub are opened only on this address.
 - `DCLOUD_AGENT=1` - force agent mode.
 - `DCLOUD_DEBUG=1` - print one line per API request to stderr: method, route, status, time, the server's request id and this run's
   trace id. Never a token or a query string.
