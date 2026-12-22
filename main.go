@@ -141,6 +141,7 @@ func init() {
 		"plan":         {"plan [-f dcloud.yaml] [--prune]", "what applying dcloud.yaml would change", configFlags("plan")},
 		"apply":        {"apply [-f dcloud.yaml] [--prune] [--no-deploy]", "apply dcloud.yaml (shows the plan, then asks)", configFlags("apply")},
 		"config":       {"config export | validate [-f dcloud.yaml]", "write the environment as dcloud.yaml, or check a file", configFlags("config")},
+		"init":         {"init [--name web] [--port 3000] [--branch main] [--upload]", "write a first dcloud.yaml from this folder: its GitHub repository and branch", initFlags},
 		"github":       {"github | github connect [owner/repo] [--no-browser]", "the GitHub repositories Dispra can deploy, or connect one through the browser", githubFlags},
 		"templates":    {"templates [search words] [--tag t]", "search the template Marketplace", templatesFlags},
 		"template":     {"template <slug> [--docs [path]]", "a Marketplace template: what it creates, the variables to set, its docs", templateFlags},

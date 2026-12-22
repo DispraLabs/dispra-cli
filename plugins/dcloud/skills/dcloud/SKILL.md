@@ -77,7 +77,8 @@ Other deployment commands: `dcloud redeploy <service>` (the live build again, fo
   `.$PORT`, `.$PROTOCOL` for a part. `dcloud domains --json` shows each endpoint's `label`; `dcloud domain rename <service>
   <name> <new-name>` renames one and rewrites its references. Put such values in single quotes so the shell keeps `$URL`.
 - `dcloud.yaml` describes an environment (services, variables, domains, volumes). `dcloud config validate` checks the file,
-  `dcloud config export` writes the current environment as one. Always run `dcloud plan --json` and read the changes before
+  `dcloud init --json [--name web] [--port 3000]` writes a first one for a repository that has none, and `dcloud config export`
+  writes the current environment as one. Always run `dcloud plan --json` and read the changes before
   `dcloud apply`; `apply --prune` also deletes what the file leaves out.
 - `code: GITHUB_NOT_CONNECTED` (exit 2, from `dcloud apply` or `dcloud github connect owner/repo --json`): Dispra can't read that GitHub
   repository yet. Show the person the `action_url` and ask them to connect it there; once they say they have, run the same command
