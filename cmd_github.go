@@ -164,8 +164,17 @@ func (a *App) connectGitHub(repo string, browser bool, agentWait time.Duration, 
 		a.say("Waiting for GitHub… (Ctrl+C stops waiting; the link works for 15 minutes)")
 	}
 	shown, failures := c.Status, 0
+	approval := func() error {
+		r := link("GitHub asked the organisation's owner to approve the Dispra Cloud app. Once they have, open the link and continue, then run the command again.")
+		r.Code = "github_awaiting_approval"
+		return fail(a.P.Refuse(r))
+	}
+	asked := c.Status == "awaiting_approval" // on an earlier run: the owner may have approved since, so the browser goes on
 	for {
 		if a.AgentMode && !time.Now().Before(deadline) {
+			if c.Status == "awaiting_approval" {
+				return c, approval()
+			}
 			return c, fail(a.P.Refuse(link(ask)))
 		}
 		select {
@@ -197,9 +206,11 @@ func (a *App) connectGitHub(repo string, browser bool, agentWait time.Duration, 
 		case "expired":
 			return c, a.refuse("github_connect_expired", "Nobody finished connecting in time. Run the command again for a new link.")
 		case "awaiting_approval":
-			return c, fail(a.P.Refuse(out.Refusal{Status: "action_required", Code: "github_awaiting_approval", Action: "ask_github_owner",
-				Message: "GitHub asked the organisation's owner to approve the Dispra Cloud app. Once they have, run the command again.",
-				Extra:   map[string]any{"connection": c.ID, "repo": repo}}))
+			if !asked {
+				return c, approval()
+			}
+		default:
+			asked = false
 		}
 		if c.Status != shown {
 			switch c.Status {

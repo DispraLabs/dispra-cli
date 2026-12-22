@@ -141,6 +141,22 @@ func TestGitHubConnectEndings(t *testing.T) {
 	}
 }
 
+// Run again after an owner was asked, the browser goes on (they may have approved), instead of the command ending where it did before.
+func TestGitHubConnectAfterApproval(t *testing.T) {
+	f := newFakeAPI(t)
+	p := newPerson(t, f)
+	f.on("POST "+connBase, conn("awaiting_approval", "", false))
+	f.steps("awaiting_approval", "at_github", "connected")
+	if code, _, e := p.dcloud(true, "", "github", "connect", "acme/web"); code != 0 || len(p.opened) != 1 {
+		t.Fatalf("exit %d opened %v %s", code, p.opened, e)
+	}
+	f.steps("awaiting_approval")
+	code, o, _ := p.dcloud(false, "", "--json", "github", "connect", "acme/web", "--wait", "5ms")
+	if l := jsonLines(t, o); code != 2 || l[0]["code"] != "GITHUB_AWAITING_APPROVAL" || l[0]["action_url"] != connPage {
+		t.Fatalf("agent: %d %v", code, l)
+	}
+}
+
 // A link that isn't on the dashboard is neither opened nor shown.
 func TestGitHubConnectOpensOnlyTheDashboard(t *testing.T) {
 	for _, bad := range []string{"https://cloud.dispralabs.com.evil.test/x", "http://cloud.dispralabs.com/x", "file:///etc/passwd", "https://user@cloud.dispralabs.com/x"} {
