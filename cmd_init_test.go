@@ -41,7 +41,7 @@ func gitRepo(t *testing.T, origin, branch string) string {
 func TestInitFromGitHub(t *testing.T) {
 	dir := gitRepo(t, "git@github.com:acme/Shop.API.git", "release")
 	_ = os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM node\nEXPOSE 3000/tcp\n"), 0o644)
-	code, _, e, file := initIn(t, dir, true, "\n\n")
+	code, _, e, file := initIn(t, dir, true, "n\n\n\n")
 	if code != 0 || !strings.Contains(file, "  shop-api:\n    source: { repo: acme/Shop.API, branch: release }\n    start: { port: 3000 }\n") {
 		t.Fatalf("exit %d\n%s\n%s", code, file, e)
 	}
@@ -71,7 +71,7 @@ func TestInitFromGitHub(t *testing.T) {
 
 func TestInitAnswersAndFlags(t *testing.T) {
 	dir := gitRepo(t, "https://github.com/acme/web", "1.0")
-	if code, _, _, file := initIn(t, dir, true, "front\n4000\n"); code != 0 || !strings.Contains(file, "  front:\n    source: { repo: acme/web, branch: \"1.0\" }\n    start: { port: 4000 }") {
+	if code, _, _, file := initIn(t, dir, true, "n\nfront\n4000\n"); code != 0 || !strings.Contains(file, "  front:\n    source: { repo: acme/web, branch: \"1.0\" }\n    start: { port: 4000 }") {
 		t.Fatalf("%d %s", code, file)
 	}
 	for _, args := range [][]string{{"--port", "70000"}, {"--name", "a b"}, {"--branch", "a b"}} {

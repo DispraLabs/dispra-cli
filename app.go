@@ -11,11 +11,14 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"golang.org/x/term"
+
 	"github.com/DispraLabs/dispra-cli/internal/api"
 	"github.com/DispraLabs/dispra-cli/internal/cloud"
 	"github.com/DispraLabs/dispra-cli/internal/creds"
 	"github.com/DispraLabs/dispra-cli/internal/dconfig"
 	"github.com/DispraLabs/dispra-cli/internal/out"
+	"github.com/DispraLabs/dispra-cli/internal/pick"
 )
 
 // App is a command's working state: the API client, and (once resolved) the project and environment it works in.
@@ -348,24 +351,46 @@ func (a *App) askYes(question string) bool {
 	return s == "y" || s == "yes" || (s == "" && err == nil)
 }
 
-// choose asks for one of options by number (people only).
+// choose asks for one of options (people only).
 func (a *App) choose(prompt string, options []string) (int, error) {
+	i, _, err := a.pick(pick.Menu{Title: prompt, Options: options})
+	return i, err
+}
+
+// pick asks for one of a menu's options, people only: with the arrow keys at a real terminal, by number anywhere else. It answers
+// len(Options) for Create, and what was typed to filter.
+func (a *App) pick(m pick.Menu) (int, string, error) {
 	if a.AgentMode || a.JSON {
-		return -1, errors.New("no one to ask")
+		return -1, "", errors.New("no one to ask")
+	}
+	if a.Term != nil {
+		fd := int(a.Term.Fd())
+		if old, err := term.MakeRaw(fd); err == nil {
+			defer func() { _ = term.Restore(fd, old) }()
+			width, _, err := term.GetSize(int(os.Stderr.Fd()))
+			if err != nil || width <= 0 {
+				width = 80
+			}
+			return pick.Run(a.input(), os.Stderr, width, m)
+		}
+	}
+	options := m.Options
+	if m.Create != "" {
+		options = append(append([]string{}, options...), m.Create)
 	}
 	for i, o := range options {
 		fmt.Fprintf(os.Stderr, "  %d) %s\n", i+1, o)
 	}
 	r := a.input()
 	for {
-		fmt.Fprintf(os.Stderr, "%s [1-%d]: ", prompt, len(options))
+		fmt.Fprintf(os.Stderr, "%s [1-%d]: ", m.Title, len(options))
 		line, err := r.ReadString('\n')
 		var n int
 		if _, e := fmt.Sscanf(strings.TrimSpace(line), "%d", &n); e == nil && n >= 1 && n <= len(options) {
-			return n - 1, nil
+			return n - 1, "", nil
 		}
 		if err != nil {
-			return -1, err
+			return -1, "", err
 		}
 	}
 }

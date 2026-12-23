@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -48,6 +49,7 @@ type Env struct {
 	Common
 	P         out.Printer
 	Stdin     io.Reader
+	Term      *os.File // the terminal Stdin is, when menus can use its arrow keys; nil: they ask for a number
 	AgentMode bool
 	AgentName string
 	File      *fileTarget // the dcloud.yaml this command reads, when it reads one: it names the project and environment
@@ -226,6 +228,9 @@ func runWith(args []string, stdout, stderr io.Writer, stdin io.Reader, getenv fu
 		return parseFail(err, append(append([]string{}, args...), rest...), stdout, stderr)
 	}
 	env := Env{Common: c, Stdin: stdin, Getenv: getenv}
+	if stdin == io.Reader(os.Stdin) && tty && isTTY(os.Stderr) && runtime.GOOS != "windows" && getenv("TERM") != "dumb" {
+		env.Term = os.Stdin
+	}
 	env.P = out.Printer{JSON: env.JSON, Out: stdout, Err: stderr}
 	env.AgentMode, env.AgentName = agent.Detect(getenv, tty)
 	env.RunHeader = newRunHeader(name)

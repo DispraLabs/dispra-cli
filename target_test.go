@@ -127,11 +127,21 @@ func TestInitNamesTheProject(t *testing.T) {
 			t.Fatalf("create body %v", b)
 		}
 	}
+	// a name nobody has is offered as a new project
+	f.on(list, before)
+	dir = in("")
+	if code, _, e := p.bare(true, "y\n1\nweb\n3000\n", "init", "--project", "Fresh"); code != 0 || !strings.HasPrefix(yaml(dir), "project: prj_4 # Fresh\n") || f.body(t, "POST /v1/cloud/projects", 2)["region"] != "india" {
+		t.Fatalf("%d %s\n%s", code, e, yaml(dir))
+	}
+	if code, _, e := p.bare(true, "n\n", "init", "--project", "Other"); code == 0 {
+		t.Fatalf("not created, yet %d %s", code, e)
+	}
+	f.on(list, map[string]any{"projects": []any{}})
 	in("")
-	if code, o, _ := p.bare(false, "", "--json", "init"); code != 1 || jsonLines(t, o)[0]["code"] != "NO_PROJECTS" || len(f.called("POST /v1/cloud/projects")) != 2 {
+	if code, o, _ := p.bare(false, "", "--json", "init"); code != 1 || jsonLines(t, o)[0]["code"] != "NO_PROJECTS" || len(f.called("POST /v1/cloud/projects")) != 3 {
 		t.Fatalf("an agent in an empty workspace: %d %s", code, o)
 	}
-	if code, _, _ := p.bare(true, "New shop\n", "init"); code == 0 || len(f.called("POST /v1/cloud/projects")) != 2 {
+	if code, _, _ := p.bare(true, "New shop\n", "init"); code == 0 || len(f.called("POST /v1/cloud/projects")) != 3 {
 		t.Fatal("made a project without all the answers")
 	}
 	f.on(list, before)

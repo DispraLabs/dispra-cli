@@ -12,9 +12,11 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/DispraLabs/dispra-cli/internal/dconfig"
 	"github.com/DispraLabs/dispra-cli/internal/out"
+	"github.com/DispraLabs/dispra-cli/internal/pick"
 )
 
 var (
@@ -28,7 +30,7 @@ var (
 // initFlags writes a first dcloud.yaml from the folder: the GitHub repository of its origin remote and the current branch (or the folder
 // itself, uploaded by dcloud deploy), a service name and a port. It only writes the file: dcloud deploy does the rest, connecting the
 // repository included. The file names the project and environment it is for: --project and --env, or the ones a person picks. Signed out it
-// leaves them out, and a later run adds them: that is all init does to a file that is there and names no project.
+// offers to sign in, else leaves them out, and a later run adds them: that is all init does to a file that is there and names no project.
 func initFlags(fs *flag.FlagSet) func(Env, []string) int {
 	name := fs.String("name", "", "the service's name (default: the repository's or the folder's)")
 	port := fs.Int("port", 0, "the port the app listens on (default: the Dockerfile's EXPOSE, else 8080)")
@@ -44,15 +46,23 @@ func initFlags(fs *flag.FlagSet) func(Env, []string) int {
 		if err != nil {
 			return env.P.Refuse(refusal("error", err.Error()))
 		}
+		canAsk := !env.AgentMode && !env.JSON && !env.Yes
+		signIn := func() bool { // a person signs in on the way; without a sign-in the file is written without a project
+			if signedIn(env) {
+				return true
+			}
+			return canAsk && env.Project == "" && a.askYes("You aren't signed in. Sign in now, to choose a project?") && cmdLogin(env, false, 90*time.Second) == 0
+		}
 		top := git("rev-parse", "--show-toplevel")
 		if have := existingConfig(wd, top); have != "" {
 			if prj, _, err := dconfig.Target(have); err == nil && prj == "" {
+				signIn()
 				return initTarget(env, have)
 			}
 			return env.P.Refuse(refusal("file_exists", have+" already describes this repository: add the service to it, then run dcloud deploy. To work in another project, change its project: and environment:."))
 		}
 		var to *chosenTarget
-		if signedIn(env) || env.Project != "" {
+		if signIn() || env.Project != "" {
 			if code := withApp(env, func(a *App) (err error) { to, err = a.chooseTarget(wd, ""); return err }); code != 0 {
 				return code
 			}
@@ -167,6 +177,10 @@ func (a *App) chooseTarget(dir, environment string) (*chosenTarget, error) {
 	var p project
 	var err error
 	switch {
+	case want != "" && !strings.HasPrefix(want, "prj_") && !a.key && !a.AgentMode && !a.JSON:
+		if p, err = a.namedOrNew(want); err != nil {
+			return nil, err
+		}
 	case want != "":
 		if p, err = a.projectByName(want); err != nil {
 			return nil, err
@@ -227,16 +241,48 @@ func (a *App) pickProject(def string) (project, error) {
 	}
 	i := 0
 	if len(live) > 0 {
-		if i, err = a.choose("Project", append(names, "Create a new project")); err != nil {
+		m := pick.Menu{Title: "Project", Options: names, Create: "Create a new project"}
+		for k, p := range live {
+			if serviceName(p.Name) == serviceName(def) { // the folder's namesake is the likely one
+				m.Start = k
+				break
+			}
+		}
+		var typed string
+		if i, typed, err = a.pick(m); err != nil {
 			return project{}, a.refuse("project_required", "Pass --project: "+strings.Join(names, "; "))
 		}
-	} else {
-		a.say("Your workspace has no projects yet, so this makes the first one.")
+		if i < len(live) {
+			return live[i], nil
+		}
+		return a.newProject(typed, def)
 	}
-	if i < len(live) {
-		return live[i], nil
+	a.say("Your workspace has no projects yet, so this makes the first one.")
+	return a.newProject("", def)
+}
+
+// namedOrNew is the project called name, or, when the workspace has none and the person agrees, a new one.
+func (a *App) namedOrNew(name string) (project, error) {
+	all, err := a.projects()
+	if err != nil {
+		return project{}, err
 	}
-	name := a.ask("New project's name", def)
+	for _, p := range all {
+		if strings.EqualFold(p.Name, name) && p.Deletion == nil {
+			return a.projectByName(name)
+		}
+	}
+	if a.Yes || !a.askYes(fmt.Sprintf("Your workspace has no project %q. Create it?", name)) {
+		return a.projectByName(name) // says which there are
+	}
+	return a.newProject(name, name)
+}
+
+// newProject creates a project with a person's answers; it asks for the name unless they typed one.
+func (a *App) newProject(name, def string) (project, error) {
+	if name == "" {
+		name = a.ask("New project's name", def)
+	}
 	r, err := a.choose("Region", []string{"India", "United States"})
 	if err != nil {
 		return project{}, a.refuse("region_required", "No region chosen, so no project was created.")

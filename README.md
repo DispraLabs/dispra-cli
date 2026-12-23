@@ -45,7 +45,8 @@ and, in a terminal, prints one line when there is one; never with `--json`, in a
 several environments, leave `environment:` out and pass `--env` each time.
 
 `dcloud init` writes the file from the folder you are in: it asks for the project (or creates a new one) and environment, and takes the GitHub repository, branch,
-name and port from the folder. In a folder whose `dcloud.yaml` names no project, it only adds those two lines (from the folder's old
+name and port from the folder. Move with the arrow keys, or type to filter; a name you have no project for is offered as a new one, and
+signed out it offers to sign in first. In a folder whose `dcloud.yaml` names no project, it only adds those two lines (from the folder's old
 `dcloud link`, if it had one: `link` and `.dcloud/` are gone since 0.14). Then deploy it:
 
     dcloud deploy
