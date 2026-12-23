@@ -239,6 +239,9 @@ func (a *App) service(name string) (service, error) {
 	if name == "" && len(svcs) == 1 {
 		return svcs[0], nil
 	}
+	if len(svcs) == 0 {
+		return service{}, a.refuse("no_services", a.envNm+" has no services yet. Write a dcloud.yaml with dcloud init, then create and deploy them with dcloud deploy.")
+	}
 	if name == "" {
 		return service{}, a.refuse("service_required", fmt.Sprintf("Name the service (%s has: %s).", a.envNm, strings.Join(names, ", ")))
 	}

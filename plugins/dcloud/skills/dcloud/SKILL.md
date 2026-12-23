@@ -51,6 +51,10 @@ Check with `dcloud status --json`: it answers the services, or a refusal that sa
    `source: {path: ...}` deploys the folder (`--path` overrides it).
 3. `dcloud deploy <service> --wait --json`: starts the deployment and waits until it is `live` or ends otherwise. The last line has
    `status` (`ok` or `failed`), `dep` (the deployment id), `state` and `error_code`. Exit 1 means it didn't go live.
+   With a `dcloud.yaml`, deploy first applies what the file changes, so it also creates a service that doesn't exist yet. It then
+   stops with `code: CONFIRMATION_REQUIRED` (exit 2) and the changes in `plan`: show them to the person, and run it again with
+   `--yes` once they agree. `dcloud deploy` without a service deploys every service of the file (each in `deployments`), and
+   `--no-apply` deploys without the file. It never deletes anything. Read `warnings`: they say when commits aren't pushed.
 4. On failure, read why:
    - the build: `dcloud logs <service> --build <dep_...> --json`
    - the running service (crashes, failed health checks): `dcloud logs <service> --no-follow -n 200 --json`
@@ -78,12 +82,12 @@ Other deployment commands: `dcloud redeploy <service>` (the live build again, fo
   <name> <new-name>` renames one and rewrites its references. Put such values in single quotes so the shell keeps `$URL`.
 - `dcloud.yaml` describes an environment (services, variables, domains, volumes). `dcloud config validate` checks the file,
   `dcloud init --json [--name web] [--port 3000]` writes a first one for a repository that has none, and `dcloud config export`
-  writes the current environment as one. Always run `dcloud plan --json` and read the changes before
-  `dcloud apply`; `apply --prune` also deletes what the file leaves out.
-- `code: GITHUB_NOT_CONNECTED` (exit 2, from `dcloud apply` or `dcloud github connect owner/repo --json`): Dispra can't read that GitHub
+  writes the current environment as one. `dcloud deploy` applies it and deploys; `dcloud plan --json` only shows the changes, and
+  `dcloud apply` only applies them. `apply --prune` also deletes what the file leaves out: read its plan first.
+- `code: GITHUB_NOT_CONNECTED` (exit 2, from `dcloud deploy`, `dcloud apply` or `dcloud github connect owner/repo --json`): Dispra can't read that GitHub
   repository yet. Show the person the `action_url` and ask them to connect it there; once they say they have, run the same command
-  again: it waits up to 90 seconds and goes on. `dcloud plan --json` lists these repositories in `missing_repos`. `dcloud apply --yes`
-  applies the rest without them. `GITHUB_AWAITING_APPROVAL` means their GitHub organisation's owner has to approve the app first.
+  again: it waits up to 90 seconds and goes on. `dcloud plan --json` lists these repositories in `missing_repos`. `--yes`
+  goes on without them. `GITHUB_AWAITING_APPROVAL` means their GitHub organisation's owner has to approve the app first.
   `dcloud github --json` lists the repositories Dispra can deploy.
 
 ## 6. Start from a template

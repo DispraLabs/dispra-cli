@@ -17,7 +17,7 @@ import (
 // folderDeploy uploads the folder of a service deployed from a dcloud.yaml file and answers the upload_ref to deploy ("" for a service built
 // from GitHub or an image: its deploy builds the branch head or pulls the image, as before). The archive goes straight to the uploads bucket
 // through the link the API answers; it never passes through the API.
-func (a *App) folderDeploy(svc service, flagPath string) (string, error) {
+func (a *App) folderDeploy(svc service, flagPath, file string) (string, error) {
 	var st struct {
 		Source     string `json:"source"`
 		SourceKind string `json:"source_kind"`
@@ -28,13 +28,13 @@ func (a *App) folderDeploy(svc service, flagPath string) (string, error) {
 	fromFolder := st.SourceKind == "upload" || st.SourceKind == ""
 	switch {
 	case st.SourceKind == "repo" && flagPath != "":
-		return "", a.refuse("source_is_git", svc.Name+" deploys from GitHub: push to its branch, or run dcloud deploy "+svc.Name+" without --path. To deploy it from a folder instead, set source: {path: .} in dcloud.yaml and dcloud apply.")
+		return "", a.refuse("source_is_git", svc.Name+" deploys from GitHub: push to its branch, or run dcloud deploy "+svc.Name+" without --path. To deploy it from a folder instead, set source: {path: .} in dcloud.yaml.")
 	case st.SourceKind == "image" && flagPath != "":
 		return "", a.refuse("source_is_image", svc.Name+" runs an image: dcloud deploy pulls it again; it has no folder to upload.")
 	case !fromFolder:
 		return "", nil
 	}
-	dir, err := folderOf(svc.Name, flagPath)
+	dir, err := folderOf(svc.Name, flagPath, file)
 	if err != nil {
 		return "", a.refuse("no_folder", err.Error())
 	}
@@ -74,9 +74,9 @@ func (a *App) folderDeploy(svc service, flagPath string) (string, error) {
 	return up.UploadRef, nil
 }
 
-// folderOf is the folder to upload: --path, else the service's source.path in the nearest dcloud.yaml (relative to the file), else the folder of
+// folderOf is the folder to upload: --path, else the service's source.path in file, or the nearest dcloud.yaml when none is named (relative to the file), else the folder of
 // dcloud.yaml, else the current folder.
-func folderOf(name, flagPath string) (string, error) {
+func folderOf(name, flagPath, file string) (string, error) {
 	if flagPath != "" {
 		return filepath.Abs(flagPath)
 	}
@@ -84,9 +84,12 @@ func folderOf(name, flagPath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	file, err := dconfig.Find(cwd)
-	if err != nil || file == "" {
-		return cwd, nil
+	if file == "" {
+		if file, err = dconfig.Find(cwd); err != nil {
+			return cwd, nil
+		}
+	} else if file, err = filepath.Abs(file); err != nil {
+		return "", err
 	}
 	raw, err := os.ReadFile(file)
 	if err != nil {

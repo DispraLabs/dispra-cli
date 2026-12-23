@@ -23,7 +23,7 @@ var (
 )
 
 // initFlags writes a first dcloud.yaml from the folder: the GitHub repository of its origin remote and the current branch (or the folder
-// itself, uploaded by dcloud deploy), a service name and a port. It only writes the file: plan and apply do the rest, connecting the
+// itself, uploaded by dcloud deploy), a service name and a port. It only writes the file: dcloud deploy does the rest, connecting the
 // repository included. It works signed out.
 func initFlags(fs *flag.FlagSet) func(Env, []string) int {
 	name := fs.String("name", "", "the service's name (default: the repository's or the folder's)")
@@ -41,7 +41,7 @@ func initFlags(fs *flag.FlagSet) func(Env, []string) int {
 		}
 		top := git("rev-parse", "--show-toplevel")
 		if have := existingConfig(wd, top); have != "" {
-			return env.P.Refuse(refusal("file_exists", have+" already describes this repository: add the service to it, then run dcloud plan."))
+			return env.P.Refuse(refusal("file_exists", have+" already describes this repository: add the service to it, then run dcloud deploy."))
 		}
 
 		repo, sub, br := "", "", ""
@@ -85,7 +85,7 @@ func initFlags(fs *flag.FlagSet) func(Env, []string) int {
 			}
 			source += " }"
 		}
-		text := fmt.Sprintf(`# The services of this environment. Review with dcloud plan, then dcloud apply.
+		text := fmt.Sprintf(`# The services of this environment. dcloud deploy applies them and deploys; dcloud plan only shows what would change.
 services:
   %s:
     source: %s
@@ -109,10 +109,7 @@ services:
 		if lerr != nil && env.Project == "" {
 			next = append(next, "dcloud link")
 		}
-		next = append(next, "dcloud apply")
-		if kind == "upload" {
-			next = append(next, "dcloud deploy "+svc)
-		}
+		next = append(next, "dcloud deploy")
 		next = append(next, "dcloud endpoint add "+svc+" public_http --port "+strconv.Itoa(p))
 		if a.JSON {
 			a.P.Result(map[string]any{"status": "ok", "file": file, "service": svc, "source": kind, "repo": repo, "branch": br, "root_dir": sub, "port": p, "next": next})
@@ -123,7 +120,7 @@ services:
 			a.say("  %s", n)
 		}
 		if kind == "github" {
-			a.say("Commit and push the file too. A push to %s then deploys %s.", br, svc)
+			a.say("Commit and push first: Dispra Cloud builds what is on GitHub. A push to %s then deploys %s.", br, svc)
 		}
 		return 0
 	}
