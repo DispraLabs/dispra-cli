@@ -9,31 +9,56 @@ import (
 	"time"
 )
 
-// deployFlags: deploy (build the latest commit; for a service deployed from a dcloud.yaml folder, upload the folder and build it), redeploy
+// deployFlags: deploy (apply what dcloud.yaml changes, then build the latest commit; for a service deployed from a folder, upload it and
+// build that; without a dcloud.yaml only the build), redeploy
 // (the live build again), rollback (an earlier deployment; default the one before the live one). --wait follows the deployment until it ends.
 func deployFlags(action string) func(*flag.FlagSet) func(Env, []string) int {
 	return func(fs *flag.FlagSet) func(Env, []string) int {
 		wait := fs.Bool("wait", false, "wait until the deployment ends (exit 1 if it fails)")
-		var path *string
+		var path, file *string
+		var noApply *bool
 		if action == "deploy" {
 			path = fs.String("path", "", "the folder to upload (default: the service's source.path in dcloud.yaml, else the current folder)")
+			file = fs.String("f", "", "the dcloud.yaml to apply first (default: the one here or in a folder above)")
+			noApply = fs.Bool("no-apply", false, "deploy what is there, without applying dcloud.yaml")
 		}
 		return func(env Env, args []string) int {
+			var f *deployFile
+			if action == "deploy" {
+				if *noApply && *file != "" {
+					return env.P.Refuse(refusal("usage", "-f names a file to apply, and --no-apply applies none: give one of them."))
+				}
+				if len(args) > 1 {
+					return env.P.Refuse(refusal("usage", "usage: dcloud deploy [service] [-f dcloud.yaml] [--wait]: one service, or all of dcloud.yaml's without a name."))
+				}
+				if !*noApply {
+					var code int
+					if f, code = readDeployFile(env, *file); code != 0 {
+						return code
+					}
+				}
+				if f != nil {
+					env = targetFromFile(env, f.cfg)
+				}
+			}
 			return withTarget(env, func(a *App) error {
+				if f != nil {
+					if used, err := a.deployFromFile(f, arg(args, 0), *path, *wait); used {
+						return err
+					}
+				}
 				svc, err := a.service(arg(args, 0))
 				if err != nil {
 					return err
 				}
-				body := map[string]any{"action": action}
 				if action == "deploy" {
-					ref, err := a.folderDeploy(svc, *path)
+					dep, err := a.startDeploy(svc, *path, *file)
 					if err != nil {
 						return err
 					}
-					if ref != "" {
-						body["upload_ref"] = ref
-					}
+					return a.deployStarted(svc, action, dep, *wait)
 				}
+				body := map[string]any{"action": action}
 				if action == "rollback" {
 					to := arg(args, 1)
 					if to == "" {
@@ -43,26 +68,49 @@ func deployFlags(action string) func(*flag.FlagSet) func(Env, []string) int {
 					}
 					body["rollback_to_dep"] = to
 				}
-				var out struct {
-					Dep    string `json:"dep"`
-					Status string `json:"status"`
-				}
-				if err := a.do("POST", "/services/"+esc(svc.Svc)+"/deployments", body, &out); err != nil {
+				dep, err := a.postDeployment(svc, body)
+				if err != nil {
 					return err
 				}
-				if a.JSON && !*wait {
-					a.P.Result(map[string]any{"status": "ok", "service": svc.Name, "svc": svc.Svc, "dep": out.Dep})
-					return nil
-				}
-				a.say("%s: %s started (%s).", svc.Name, action, out.Dep)
-				if !*wait {
-					a.say("Follow it with: dcloud logs %s --build %s", svc.Name, out.Dep)
-					return nil
-				}
-				return a.waitDeployment(svc, out.Dep)
+				return a.deployStarted(svc, action, dep, *wait)
 			})
 		}
 	}
+}
+
+// startDeploy builds the service's latest commit, pulls its image, or uploads its folder (folder, else source.path in file) and builds that.
+func (a *App) startDeploy(svc service, folder, file string) (string, error) {
+	body := map[string]any{"action": "deploy"}
+	ref, err := a.folderDeploy(svc, folder, file)
+	if err != nil {
+		return "", err
+	}
+	if ref != "" {
+		body["upload_ref"] = ref
+	}
+	return a.postDeployment(svc, body)
+}
+
+func (a *App) postDeployment(svc service, body map[string]any) (string, error) {
+	var out struct {
+		Dep string `json:"dep"`
+	}
+	err := a.do("POST", "/services/"+esc(svc.Svc)+"/deployments", body, &out)
+	return out.Dep, err
+}
+
+// deployStarted says a deployment started, and follows it with wait.
+func (a *App) deployStarted(svc service, action, dep string, wait bool) error {
+	if a.JSON && !wait {
+		a.P.Result(map[string]any{"status": "ok", "service": svc.Name, "svc": svc.Svc, "dep": dep})
+		return nil
+	}
+	a.say("%s: %s started (%s).", svc.Name, action, dep)
+	if !wait {
+		a.say("Follow it with: dcloud logs %s --build %s", svc.Name, dep)
+		return nil
+	}
+	return a.waitDeployment(svc, dep)
 }
 
 func arg(args []string, i int) string {

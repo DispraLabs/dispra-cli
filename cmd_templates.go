@@ -114,10 +114,13 @@ type importPlan struct {
 			Svc  string `json:"svc"`
 		} `json:"services"`
 	} `json:"created"`
-	Deployments []struct {
-		Svc string `json:"svc"`
-		Dep string `json:"dep"`
-	} `json:"deployments"`
+	Deployments []depRef `json:"deployments"`
+}
+
+// depRef names a deployment and its service.
+type depRef struct {
+	Svc string `json:"svc"`
+	Dep string `json:"dep"`
 }
 
 // decodeBoth reads an answer as its typed form (to show it) and as it came (to pass it on with --json, new fields included).
@@ -453,7 +456,7 @@ func (a *App) importTemplate(slug string, wait bool) error {
 		}
 		return nil
 	}
-	states, failed, err := a.waitDeployments(r, names)
+	states, failed, err := a.waitDeployments(r.Deployments, names)
 	if err != nil {
 		return err
 	}
@@ -472,13 +475,13 @@ func (a *App) importTemplate(slug string, wait bool) error {
 	return nil
 }
 
-// waitDeployments polls every deployment of an import until each ends; failed is true when one didn't go live.
-func (a *App) waitDeployments(r importPlan, names map[string]string) ([]map[string]any, bool, error) {
-	states := make([]map[string]any, len(r.Deployments))
-	last := make([]string, len(r.Deployments))
+// waitDeployments polls every deployment of an import, or of a dcloud.yaml, until each ends; failed is true when one didn't go live.
+func (a *App) waitDeployments(refs []depRef, names map[string]string) ([]map[string]any, bool, error) {
+	states := make([]map[string]any, len(refs))
+	last := make([]string, len(refs))
 	done := 0
-	for done < len(r.Deployments) {
-		for i, d := range r.Deployments {
+	for done < len(refs) {
+		for i, d := range refs {
 			if states[i] != nil {
 				continue
 			}
@@ -496,7 +499,7 @@ func (a *App) waitDeployments(r importPlan, names map[string]string) ([]map[stri
 				done++
 			}
 		}
-		if done == len(r.Deployments) {
+		if done == len(refs) {
 			break
 		}
 		select {

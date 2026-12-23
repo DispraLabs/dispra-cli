@@ -183,7 +183,9 @@ How to call it:
 Deploy loop:
 1. ` + "`dcloud status --json`" + `: the services and their latest deployments.
 2. ` + "`dcloud deploy <service> --wait --json`" + `: builds and deploys, then waits until it is live or failed. A service built from
-   GitHub builds its branch's latest commit, so commit and push first.
+   GitHub builds its branch's latest commit, so commit and push first. When ` + "`dcloud.yaml`" + ` changes something, it stops with
+   ` + "`CONFIRMATION_REQUIRED`" + ` and the changes in ` + "`plan`" + `: show them to the person, and add ` + "`--yes`" + ` once they agree. Without a
+   service it deploys every service of the file.
 3. On failure: ` + "`dcloud logs <service> --build <dep_...> --json`" + ` (the build log), and ` + "`dcloud logs <service> --no-follow -n 200 --json`" + `
    (the running service's log). Fix the cause, then deploy again.
 - Without ` + "`--no-follow`" + ` (or ` + "`--page`" + `), ` + "`dcloud logs`" + ` follows the live log and never returns.
@@ -198,7 +200,7 @@ Variables, domains and dcloud.yaml:
   ` + "`dcloud domain verify <domain> --json`" + ` once they're set. ` + "`dcloud domains --json`" + ` lists them.
 - To use another service's address in a variable, reference its endpoint by name: ` + "`{{ db.$URL.private }}`" + ` (the URL), or
   ` + "`.$HOST`" + `, ` + "`.$PORT`" + `, ` + "`.$PROTOCOL`" + `. ` + "`dcloud domains --json`" + ` shows each endpoint's ` + "`label`" + `. Quote such values in single quotes.
-- ` + "`dcloud.yaml`" + ` describes the environment. Run ` + "`dcloud plan --json`" + ` and read the changes before ` + "`dcloud apply`" + `.
+- ` + "`dcloud.yaml`" + ` describes the environment. ` + "`dcloud deploy`" + ` applies it and deploys; ` + "`dcloud plan --json`" + ` only shows what it changes.
 - ` + "`GITHUB_NOT_CONNECTED`" + ` (exit 2; ` + "`dcloud plan --json`" + ` lists such repositories in ` + "`missing_repos`" + `): Dispra can't read the GitHub
   repository yet. Show the person the ` + "`action_url`" + `; once they have connected it, run the same command again. ` + "`dcloud github connect owner/repo --json`" + `
   does the same for one repository.

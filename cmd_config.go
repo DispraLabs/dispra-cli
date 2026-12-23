@@ -175,6 +175,30 @@ func (a *App) plan(cfg json.RawMessage, prune bool) (configPlan, error) {
 	return p, err
 }
 
+// tryPlan is plan without prune, its error left for the caller to read.
+func (a *App) tryPlan(cfg json.RawMessage) (configPlan, error) {
+	var p configPlan
+	err := a.cl.Do(a.ctx, "POST", "/environments/"+esc(a.env)+"/config/plan", map[string]any{"config": cfg, "prune": false}, &p)
+	return p, err
+}
+
+// applied is what an apply did.
+type applied struct {
+	Hash        string       `json:"plan_hash"`
+	Applied     []planChange `json:"applied"`
+	Deployments []deployed   `json:"deployments"`
+	Unmanaged   []string     `json:"unmanaged"`
+	Warnings    []string     `json:"warnings"`
+}
+
+// applyPlan applies exactly the plan p (plan_hash).
+func (a *App) applyPlan(cfg json.RawMessage, p configPlan, prune, deploy bool) (applied, error) {
+	var res applied
+	body := map[string]any{"config": cfg, "plan_hash": p.Hash, "prune": prune, "deploy": deploy}
+	err := a.do("POST", "/environments/"+esc(a.env)+"/config/apply", body, &res)
+	return res, err
+}
+
 // apply shows the plan, asks, then applies exactly that plan (plan_hash: a plan that changed meanwhile is refused, nothing runs).
 func (a *App) apply(cfg json.RawMessage, p configPlan, prune, deploy bool) error {
 	if len(p.Changes) == 0 {
@@ -196,15 +220,8 @@ func (a *App) apply(cfg json.RawMessage, p configPlan, prune, deploy bool) error
 	if err := a.confirm(fmt.Sprintf("Apply %d changes to %s?", len(p.Changes), a.envNm)); err != nil {
 		return err
 	}
-	var res struct {
-		Hash        string           `json:"plan_hash"`
-		Applied     []planChange     `json:"applied"`
-		Deployments []map[string]any `json:"deployments"`
-		Unmanaged   []string         `json:"unmanaged"`
-		Warnings    []string         `json:"warnings"`
-	}
-	body := map[string]any{"config": cfg, "plan_hash": p.Hash, "prune": prune, "deploy": deploy}
-	if err := a.do("POST", "/environments/"+esc(a.env)+"/config/apply", body, &res); err != nil {
+	res, err := a.applyPlan(cfg, p, prune, deploy)
+	if err != nil {
 		return err
 	}
 	if a.JSON {
@@ -213,10 +230,10 @@ func (a *App) apply(cfg json.RawMessage, p configPlan, prune, deploy bool) error
 	}
 	a.say("Applied %d changes to %s.", len(res.Applied), a.envNm)
 	for _, d := range res.Deployments {
-		if e := str(d["error"]); e != "" {
-			a.say("  %s: %s", str(d["service"]), e)
+		if d.Error != "" {
+			a.say("  %s: %s", d.Service, d.Error)
 		} else {
-			a.say("  %s: deploying (%s). Follow it: dcloud logs %s --build %s", str(d["service"]), str(d["dep"]), str(d["service"]), str(d["dep"]))
+			a.say("  %s: deploying (%s). Follow it: dcloud logs %s --build %s", d.Service, d.Dep, d.Service, d.Dep)
 		}
 	}
 	return nil

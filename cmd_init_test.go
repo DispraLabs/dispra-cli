@@ -39,7 +39,7 @@ func TestInitFromGitHub(t *testing.T) {
 	if code != 0 || !strings.Contains(file, "  shop-api:\n    source: { repo: acme/Shop.API, branch: release }\n    start: { port: 3000 }\n") {
 		t.Fatalf("exit %d\n%s\n%s", code, file, e)
 	}
-	if !strings.Contains(e, "dcloud link") || !strings.Contains(e, "dcloud apply") {
+	if !strings.Contains(e, "dcloud link") || !strings.Contains(e, "dcloud deploy") {
 		t.Errorf("next steps: %s", e)
 	}
 	// never over a file that is there, nor beside one of the same repository

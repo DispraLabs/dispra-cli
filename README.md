@@ -31,20 +31,25 @@ and, in a terminal, prints one line when there is one; never with `--json`, in a
     dcloud login              # sign in through the browser
     dcloud link               # link this folder to a project and environment
     dcloud status             # the environment's services
-    dcloud deploy api --wait  # deploy and follow it until it is live
+    dcloud deploy --wait      # deploy and follow it until it is live
     dcloud help               # every command
 
-Start a `dcloud.yaml` from the folder you are in (its GitHub repository and branch, a name and a port), then apply it:
+Start a `dcloud.yaml` from the folder you are in (its GitHub repository and branch, a name and a port), then deploy it:
 
     dcloud init
-    dcloud apply
+    dcloud deploy
+
+`dcloud deploy` compares `dcloud.yaml` with the environment. When the file changes something, it shows what, asks once, applies it and
+deploys every service of the file; when nothing changed, it only deploys. `dcloud deploy api` does the same for one service. It never
+deletes anything. `--yes` skips the question (CI, agents) and `--no-apply` leaves the file out of it. `dcloud plan` only shows the
+changes, and `dcloud apply` only applies them (`--prune` also deletes what the file leaves out).
 
 A service built from GitHub deploys on every push to its branch once Dispra can read the repository:
 
     dcloud github connect     # connect this folder's origin: opens the browser, then goes on here
     dcloud github             # the repositories Dispra can deploy
 
-`dcloud plan` and `dcloud apply` notice a repository in `dcloud.yaml` that isn't connected yet and offer the same.
+`dcloud deploy`, `dcloud plan` and `dcloud apply` notice a repository in `dcloud.yaml` that isn't connected yet and offer the same.
 
 Start from a template on the [Marketplace](https://dispralabs.com/cloud/templates):
 
