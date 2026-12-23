@@ -19,6 +19,8 @@ type Refusal struct {
 	ActionURL string `json:"action_url"`
 	// Extra fields merged into the JSON object (e.g. user_code, expires_in); the five core keys cannot be overwritten.
 	Extra map[string]any `json:"-"`
+	// ShowCode prints the code after the message for a person too: the API's refusals, whose codes the docs list.
+	ShowCode bool `json:"-"`
 }
 
 // Printer writes to Out/Err; nil means os.Stdout/os.Stderr.
@@ -91,7 +93,11 @@ func (p Printer) refusal(r Refusal) {
 	default:
 		mark = l.Yellow("!") + " "
 	}
-	fmt.Fprintln(p.err(), mark+l.Text(r.Message))
+	code := ""
+	if r.ShowCode && r.Code != "" {
+		code = " " + l.Dim("("+Clean(r.Code)+")")
+	}
+	fmt.Fprintln(p.err(), mark+l.Text(r.Message)+code)
 	if strings.Contains(r.Action, " ") { // a sentence; a single word (login, confirm, open_link) is for programs
 		fmt.Fprintln(p.err(), "  "+l.prose(r.Action))
 	}

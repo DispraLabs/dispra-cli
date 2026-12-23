@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -57,11 +56,14 @@ func sshFlags(fs *flag.FlagSet) func(Env, []string) int {
 			if err != nil {
 				msg := err.Error()
 				if resp != nil {
-					msg = fmt.Sprintf("the shell refused to open (%d)", resp.StatusCode)
+					msg = "the shell refused to open"
 					if resp.Body != nil {
 						var body struct{ Code, Message string } // the response envelope
 						if raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16)); json.Unmarshal(raw, &body) == nil && body.Message != "" {
 							msg = body.Message
+							if body.Code != "" {
+								msg += " (" + body.Code + ")"
+							}
 						}
 					}
 				}
