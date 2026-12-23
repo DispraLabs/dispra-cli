@@ -184,15 +184,22 @@ func finish(ctx context.Context, p out.Printer, s creds.Store, o Options, pg pen
 		p.Result(map[string]any{"status": "ok", "user": map[string]any{"id": t.User["id"], "email": t.User["email"], "name": t.User["name"]}, "org": map[string]any{"id": t.Workspace["id"], "name": t.Workspace["name"]}, "role_cap": rcap})
 		return 0
 	}
-	name, email, org := text(t.User["name"]), text(t.User["email"]), text(t.Workspace["name"])
-	if name == "" {
-		name, email = email, ""
-	}
-	if email != "" {
-		name += " (" + email + ")"
-	}
-	p.Done("Signed in as %s, in %s with %s access.", name, org, title(rcap))
+	p.Done("Signed in to Dispra Cloud as %s, with %s access.", person(t.User), title(rcap))
 	return 0
+}
+
+// person is who signed in, for people: the name with the username, or whichever of name, username and email there is.
+func person(u map[string]any) string {
+	name, username := text(u["name"]), text(u["username"])
+	switch {
+	case name != "" && username != "":
+		return name + " (" + username + ")"
+	case name != "":
+		return name
+	case username != "":
+		return username
+	}
+	return text(u["email"])
 }
 
 func text(v any) string { s, _ := v.(string); return s }
