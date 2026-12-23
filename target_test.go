@@ -91,7 +91,7 @@ func TestTargetNotNamed(t *testing.T) {
 }
 
 func TestInitNamesTheProject(t *testing.T) {
-	_, p := twoEnvs(t)
+	f, p := twoEnvs(t)
 	in := func(file string) string {
 		if file == "" {
 			dir := t.TempDir()
@@ -110,6 +110,32 @@ func TestInitNamesTheProject(t *testing.T) {
 	if code, _, e := p.bare(true, "", "status"); code != 0 {
 		t.Fatalf("status after init: %d %s", code, e)
 	}
+	// or makes a new project there: from the list, or straight away in a workspace without one
+	f.on("POST /v1/cloud/projects", map[string]any{"prj": "prj_4", "env": "env_4", "status": "created"})
+	f.on("GET /v1/cloud/projects/prj_4/environments", map[string]any{"environments": []any{map[string]any{"env": "env_4", "name": "development"}}})
+	const list = "GET /v1/cloud/orgs/ws_1/projects"
+	before := f.routes[list]
+	for i, answers := range []string{"3\nNew shop\n2\nweb\n3000\n", "New shop\n2\nweb\n3000\n"} {
+		if i == 1 {
+			f.on(list, map[string]any{"projects": []any{}})
+		}
+		dir = in("")
+		if code, _, e := p.bare(true, answers, "init"); code != 0 || !strings.HasPrefix(yaml(dir), "project: prj_4 # New shop\nenvironment: development\n") {
+			t.Fatalf("%d %s\n%s", code, e, yaml(dir))
+		}
+		if b := f.body(t, "POST /v1/cloud/projects", i); b["name"] != "New shop" || b["region"] != "us" || b["org"] != "ws_1" {
+			t.Fatalf("create body %v", b)
+		}
+	}
+	in("")
+	if code, o, _ := p.bare(false, "", "--json", "init"); code != 1 || jsonLines(t, o)[0]["code"] != "NO_PROJECTS" || len(f.called("POST /v1/cloud/projects")) != 2 {
+		t.Fatalf("an agent in an empty workspace: %d %s", code, o)
+	}
+	if code, _, _ := p.bare(true, "New shop\n", "init"); code == 0 || len(f.called("POST /v1/cloud/projects")) != 2 {
+		t.Fatal("made a project without all the answers")
+	}
+	f.on(list, before)
+
 	// an agent names them; without, it is told the choices and nothing is written
 	dir = in("")
 	if code, o, _ := p.bare(false, "", "--json", "init"); code != 1 || jsonLines(t, o)[0]["code"] != "PROJECT_REQUIRED" || !strings.Contains(o, "prj_2") || strings.Contains(o, "prj_3") {

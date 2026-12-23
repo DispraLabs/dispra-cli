@@ -147,19 +147,27 @@ func projectFlags(fs *flag.FlagSet) func(Env, []string) int {
 }
 
 func (a *App) projectCreate(name, region string) error {
+	res, prj, err := a.createProject(name, region)
+	if err != nil {
+		return err
+	}
+	return a.result(res, "Created %s (%s). Work in it from a folder with: dcloud init --project %s", name, prj, prj)
+}
+
+// createProject makes a project in the workspace; region "" is the server's default (India).
+func (a *App) createProject(name, region string) (res map[string]any, prj string, err error) {
 	if a.key {
-		return a.refuse("sign_in_required", "A project key can't create projects. Run `dcloud login`.")
+		return nil, "", a.refuse("sign_in_required", "A project key can't create projects. Run `dcloud login`.")
 	}
 	body := map[string]any{"org": a.org, "name": name}
 	if region != "" {
 		body["region"] = region
 	}
-	var res map[string]any
 	if err := a.do("POST", "/projects", body, &res); err != nil {
-		return err
+		return nil, "", err
 	}
-	prj, _ := res["prj"].(string)
-	return a.result(res, "Created %s (%s). Work in it from a folder with: dcloud init --project %s", name, prj, prj)
+	prj = str(res["prj"])
+	return res, prj, nil
 }
 
 func (a *App) projectShow(p project) error {

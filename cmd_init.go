@@ -158,8 +158,7 @@ func signedIn(env Env) bool {
 	return err == nil
 }
 
-// chooseTarget is --project and --env, else what `dcloud link` (before 0.14) saved for this folder, else what a person picks; the only one
-// there is needs no question. environment is what the file already says, if anything.
+// chooseTarget is --project and --env, else what `dcloud link` (before 0.14) saved for this folder, else what a person picks or creates. environment is what the file already says, if anything.
 func (a *App) chooseTarget(dir, environment string) (*chosenTarget, error) {
 	want, wantEnv := a.Project, firstNonEmpty(a.Env.Env, environment)
 	if old := oldLink(dir); want == "" && old.Project != "" {
@@ -175,7 +174,7 @@ func (a *App) chooseTarget(dir, environment string) (*chosenTarget, error) {
 	case a.key:
 		return nil, a.refuse("project_required", "A project key works in one project: pass --project prj_... (Project settings > Developer shows it).")
 	default:
-		if p, err = a.pickProject(); err != nil {
+		if p, err = a.pickProject(filepath.Base(dir)); err != nil {
 			return nil, err
 		}
 	}
@@ -203,7 +202,9 @@ func (a *App) chooseTarget(dir, environment string) (*chosenTarget, error) {
 	return &chosenTarget{p.Prj, p.Name, envs[i].Name}, nil
 }
 
-func (a *App) pickProject() (project, error) {
+// pickProject is the project a person picks, or a new one made here (def is the name it suggests). With nobody to ask it takes the only
+// project there is and never makes one.
+func (a *App) pickProject(def string) (project, error) {
 	all, err := a.projects()
 	if err != nil {
 		return project{}, err
@@ -215,17 +216,37 @@ func (a *App) pickProject() (project, error) {
 			live, names = append(live, p), append(names, fmt.Sprintf("%s (%s)", p.Name, p.Prj))
 		}
 	}
-	switch len(live) {
-	case 0:
-		return project{}, a.refuse("no_projects", "Your workspace has no projects yet: create one with dcloud project create <name>, then run dcloud init again.")
-	case 1:
-		return live[0], nil
-	}
-	i, err := a.choose("Project", names)
-	if err != nil {
+	if a.AgentMode || a.JSON {
+		switch len(live) {
+		case 0:
+			return project{}, a.refuse("no_projects", "Your workspace has no projects yet: create one with dcloud project create <name>, then run dcloud init again.")
+		case 1:
+			return live[0], nil
+		}
 		return project{}, a.refuse("project_required", "Pass --project: "+strings.Join(names, "; "))
 	}
-	return live[i], nil
+	i := 0
+	if len(live) > 0 {
+		if i, err = a.choose("Project", append(names, "Create a new project")); err != nil {
+			return project{}, a.refuse("project_required", "Pass --project: "+strings.Join(names, "; "))
+		}
+	} else {
+		a.say("Your workspace has no projects yet, so this makes the first one.")
+	}
+	if i < len(live) {
+		return live[i], nil
+	}
+	name := a.ask("New project's name", def)
+	r, err := a.choose("Region", []string{"India", "United States"})
+	if err != nil {
+		return project{}, a.refuse("region_required", "No region chosen, so no project was created.")
+	}
+	_, prj, err := a.createProject(name, []string{"india", "us"}[r])
+	if err != nil {
+		return project{}, err
+	}
+	a.say("Created %s (%s).", name, prj)
+	return project{Prj: prj, Name: name}, nil
 }
 
 // oldLink is .dcloud/config.json at or above dir, which `dcloud link` wrote before 0.14. Only init reads it, to carry it into dcloud.yaml.
