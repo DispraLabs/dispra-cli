@@ -571,3 +571,16 @@ func TestLogoutWaitsForRefreshLock(t *testing.T) {
 		t.Fatalf("credential removed while locked: %v", err)
 	}
 }
+
+func TestPerson(t *testing.T) {
+	for want, u := range map[string]map[string]any{
+		"Ann (ann)": {"name": "Ann", "username": "ann", "email": "a@b.c"},
+		"Ann":       {"name": "Ann", "email": "a@b.c"},
+		"ann":       {"username": "ann", "email": "a@b.c"},
+		"a@b.c":     {"email": "a@b.c"},
+	} {
+		if got := person(u); got != want {
+			t.Errorf("person(%v) = %q, want %q", u, got, want)
+		}
+	}
+}
