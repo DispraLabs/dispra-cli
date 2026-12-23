@@ -29,16 +29,25 @@ and, in a terminal, prints one line when there is one; never with `--json`, in a
 ## Get started
 
     dcloud login              # sign in through the browser
-    dcloud link               # link this folder to a project and environment
+    dcloud init               # write dcloud.yaml: this folder's project, environment and first service
     dcloud status             # the environment's services
     dcloud deploy --wait      # deploy and follow it until it is live
     dcloud delete <service>   # delete a service (asks first; its volumes stay, and it can come back for 7 days)
     dcloud projects           # the workspace's projects; dcloud project create|show|update|delete works on them
     dcloud help               # every command
 
-Start a `dcloud.yaml` from the folder you are in (its GitHub repository and branch, a name and a port), then deploy it:
+`dcloud.yaml` says which project and environment a folder works in. Every command run in that folder, or below it, uses them:
 
-    dcloud init
+    project: prj_01jdk3m9x2v7c4q8w5n6b1t0ra # Shop
+    environment: production
+
+`project:` is the project's id (`dcloud projects` lists them). `--project` and `--env` pick others for one command. To use one file for
+several environments, leave `environment:` out and pass `--env` each time.
+
+`dcloud init` writes the file from the folder you are in: it asks for the project and environment, and takes the GitHub repository, branch,
+name and port from the folder. In a folder whose `dcloud.yaml` names no project, it only adds those two lines (from the folder's old
+`dcloud link`, if it had one: `link` and `.dcloud/` are gone since 0.14). Then deploy it:
+
     dcloud deploy
 
 `dcloud deploy` compares `dcloud.yaml` with the environment. When the file changes something, it shows what, asks once, applies it and
@@ -60,18 +69,17 @@ Start from a template on the [Marketplace](https://dispralabs.com/cloud/template
     dcloud import <slug> --wait        # shows the preview, asks, imports, and follows every deployment
     dcloud imports                     # the environment's past imports
 
-In CI, set `DCLOUD_TOKEN` to a project's developer key instead of signing in.
+In CI, set `DCLOUD_TOKEN` to a project's developer key instead of signing in. The committed `dcloud.yaml` says the rest.
 
 ## AI coding agents
 
 `dcloud agents` writes the instructions Claude Code, Codex, Cursor and other agents read into the repository: a block in
 `AGENTS.md`, and an `@AGENTS.md` import in `CLAUDE.md` when the repository has one (or with `--claude`). The block tells the agent
 to call dcloud with `--json`, how to read refusals, the deploy loop (status, deploy, logs, fix), variables, domains,
-`dcloud.yaml` and importing templates, what not to run on production without asking, and the linked project and environment. It sits between
+`dcloud.yaml` and importing templates, what not to run on production without asking, and that `dcloud.yaml` names the project and environment. It sits between
 `<!-- dcloud:start -->` and `<!-- dcloud:end -->`: running `dcloud agents` again replaces it and leaves the rest of the file alone.
 `dcloud agents --print` writes it to stdout instead. No sign-in needed.
 
-    dcloud link     # optional: the block then names the project and environment
     dcloud agents
 
 ### Claude Code plugin

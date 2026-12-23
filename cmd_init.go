@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bufio"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -11,7 +14,7 @@ import (
 	"strings"
 
 	"github.com/DispraLabs/dispra-cli/internal/dconfig"
-	"github.com/DispraLabs/dispra-cli/internal/link"
+	"github.com/DispraLabs/dispra-cli/internal/out"
 )
 
 var (
@@ -24,7 +27,8 @@ var (
 
 // initFlags writes a first dcloud.yaml from the folder: the GitHub repository of its origin remote and the current branch (or the folder
 // itself, uploaded by dcloud deploy), a service name and a port. It only writes the file: dcloud deploy does the rest, connecting the
-// repository included. It works signed out.
+// repository included. The file names the project and environment it is for: --project and --env, or the ones a person picks. Signed out it
+// leaves them out, and a later run adds them: that is all init does to a file that is there and names no project.
 func initFlags(fs *flag.FlagSet) func(Env, []string) int {
 	name := fs.String("name", "", "the service's name (default: the repository's or the folder's)")
 	port := fs.Int("port", 0, "the port the app listens on (default: the Dockerfile's EXPOSE, else 8080)")
@@ -32,8 +36,9 @@ func initFlags(fs *flag.FlagSet) func(Env, []string) int {
 	upload := fs.Bool("upload", false, "deploy by uploading this folder with dcloud deploy, not from GitHub")
 	return func(env Env, args []string) int {
 		if len(args) > 0 {
-			return env.P.Refuse(refusal("usage", "usage: dcloud init [--name web] [--port 3000] [--branch main] [--upload]"))
+			return env.P.Refuse(refusal("usage", "usage: dcloud init [--project <project>] [--env name] [--name web] [--port 3000] [--branch main] [--upload]"))
 		}
+		env.Stdin = bufio.NewReader(env.Stdin) // one reader for the questions of both Apps below
 		a := &App{Env: env}
 		wd, err := os.Getwd()
 		if err != nil {
@@ -41,7 +46,16 @@ func initFlags(fs *flag.FlagSet) func(Env, []string) int {
 		}
 		top := git("rev-parse", "--show-toplevel")
 		if have := existingConfig(wd, top); have != "" {
-			return env.P.Refuse(refusal("file_exists", have+" already describes this repository: add the service to it, then run dcloud deploy."))
+			if prj, _, err := dconfig.Target(have); err == nil && prj == "" {
+				return initTarget(env, have)
+			}
+			return env.P.Refuse(refusal("file_exists", have+" already describes this repository: add the service to it, then run dcloud deploy. To work in another project, change its project: and environment:."))
+		}
+		var to *chosenTarget
+		if signedIn(env) || env.Project != "" {
+			if code := withApp(env, func(a *App) (err error) { to, err = a.chooseTarget(wd, ""); return err }); code != 0 {
+				return code
+			}
 		}
 
 		repo, sub, br := "", "", ""
@@ -85,13 +99,17 @@ func initFlags(fs *flag.FlagSet) func(Env, []string) int {
 			}
 			source += " }"
 		}
-		text := fmt.Sprintf(`# The services of this environment. dcloud deploy applies them and deploys; dcloud plan only shows what would change.
+		target := ""
+		if to != nil {
+			target = dconfig.TargetLines(to.Project, to.Name, to.Environment) + "\n"
+		}
+		text := fmt.Sprintf(`%s# The services of this environment. dcloud deploy applies them and deploys; dcloud plan only shows what would change.
 services:
   %s:
     source: %s
     start: { port: %d }
     size: { cpu: 500m, memory: 512Mi }
-`, yamlWord(svc), source, p)
+`, target, yamlWord(svc), source, p)
 		if _, err := dconfig.Parse([]byte(text)); err != nil {
 			return env.P.Refuse(refusal("error", err.Error()))
 		}
@@ -104,15 +122,18 @@ services:
 		if err != nil {
 			return env.P.Refuse(refusal("write_failed", err.Error()))
 		}
-		_, _, lerr := link.Find(wd)
 		next := []string{}
-		if lerr != nil && env.Project == "" {
-			next = append(next, "dcloud link")
+		if to == nil {
+			next = append(next, "dcloud login", "dcloud init") // the second adds the project to the file
 		}
 		next = append(next, "dcloud deploy")
 		next = append(next, "dcloud endpoint add "+svc+" public_http --port "+strconv.Itoa(p))
 		if a.JSON {
-			a.P.Result(map[string]any{"status": "ok", "file": file, "service": svc, "source": kind, "repo": repo, "branch": br, "root_dir": sub, "port": p, "next": next})
+			res := map[string]any{"status": "ok", "file": file, "service": svc, "source": kind, "repo": repo, "branch": br, "root_dir": sub, "port": p, "next": next}
+			if to != nil {
+				res["project"], res["project_name"], res["environment"] = to.Project, to.Name, to.Environment
+			}
+			a.P.Result(res)
 			return 0
 		}
 		a.say("Wrote %s:\n\n%s\nNext:", file, text)
@@ -124,6 +145,131 @@ services:
 		}
 		return 0
 	}
+}
+
+// chosenTarget is the project and environment init writes: the project's id, and its name for people; the environment by name.
+type chosenTarget struct{ Project, Name, Environment string }
+
+// signedIn: this device has a sign-in, or DCLOUD_TOKEN is set. It asks nothing of the server and says nothing.
+func signedIn(env Env) bool {
+	env.P = out.Printer{Out: io.Discard, Err: io.Discard}
+	a, err := open(env)
+	a.close()
+	return err == nil
+}
+
+// chooseTarget is --project and --env, else what `dcloud link` (before 0.14) saved for this folder, else what a person picks; the only one
+// there is needs no question. environment is what the file already says, if anything.
+func (a *App) chooseTarget(dir, environment string) (*chosenTarget, error) {
+	want, wantEnv := a.Project, firstNonEmpty(a.Env.Env, environment)
+	if old := oldLink(dir); want == "" && old.Project != "" {
+		want, wantEnv = old.Project, firstNonEmpty(wantEnv, old.Environment)
+	}
+	var p project
+	var err error
+	switch {
+	case want != "":
+		if p, err = a.projectByName(want); err != nil {
+			return nil, err
+		}
+	case a.key:
+		return nil, a.refuse("project_required", "A project key works in one project: pass --project prj_... (Project settings > Developer shows it).")
+	default:
+		if p, err = a.pickProject(); err != nil {
+			return nil, err
+		}
+	}
+	a.prj = p.Prj
+	envs, err := a.environments()
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, len(envs))
+	for i, e := range envs {
+		names[i] = e.Name
+		if wantEnv != "" && (e.Env == wantEnv || strings.EqualFold(e.Name, wantEnv)) {
+			return &chosenTarget{p.Prj, p.Name, e.Name}, nil
+		}
+	}
+	if wantEnv != "" || len(envs) == 0 {
+		return nil, a.refuse("environment_not_found", fmt.Sprintf("No environment %q in %s (it has: %s).", wantEnv, p.Name, strings.Join(names, ", ")))
+	}
+	i := 0
+	if len(envs) > 1 {
+		if i, err = a.choose("Environment", names); err != nil {
+			return nil, a.refuse("environment_required", "Pass --env: "+strings.Join(names, ", "))
+		}
+	}
+	return &chosenTarget{p.Prj, p.Name, envs[i].Name}, nil
+}
+
+func (a *App) pickProject() (project, error) {
+	all, err := a.projects()
+	if err != nil {
+		return project{}, err
+	}
+	var live []project
+	var names []string
+	for _, p := range all {
+		if p.Deletion == nil {
+			live, names = append(live, p), append(names, fmt.Sprintf("%s (%s)", p.Name, p.Prj))
+		}
+	}
+	switch len(live) {
+	case 0:
+		return project{}, a.refuse("no_projects", "Your workspace has no projects yet: create one with dcloud project create <name>, then run dcloud init again.")
+	case 1:
+		return live[0], nil
+	}
+	i, err := a.choose("Project", names)
+	if err != nil {
+		return project{}, a.refuse("project_required", "Pass --project: "+strings.Join(names, "; "))
+	}
+	return live[i], nil
+}
+
+// oldLink is .dcloud/config.json at or above dir, which `dcloud link` wrote before 0.14. Only init reads it, to carry it into dcloud.yaml.
+func oldLink(dir string) (l fileTarget) {
+	for d := dir; ; {
+		if b, err := os.ReadFile(filepath.Join(d, ".dcloud", "config.json")); err == nil {
+			_ = json.Unmarshal(b, &l)
+			return l
+		}
+		parent := filepath.Dir(d)
+		if parent == d {
+			return l
+		}
+		d = parent
+	}
+}
+
+// initTarget adds project: and environment: to a dcloud.yaml that names no project.
+func initTarget(env Env, file string) int {
+	return withApp(env, func(a *App) error {
+		_, environment, err := dconfig.Target(file)
+		if err != nil {
+			return a.refuse("invalid_config", err.Error())
+		}
+		to, err := a.chooseTarget(filepath.Dir(file), environment)
+		if err != nil {
+			return err
+		}
+		if environment != "" && !strings.EqualFold(environment, to.Environment) {
+			return a.refuse("environment_mismatch", fmt.Sprintf("%s is for %s, not %s: change its environment: first.", file, environment, to.Environment))
+		}
+		raw, err := os.ReadFile(file)
+		if err == nil {
+			raw, err = dconfig.AddTarget(raw, to.Project, to.Name, to.Environment)
+		}
+		if err != nil {
+			return a.refuse("invalid_config", fmt.Sprintf("Couldn't add the project to %s (%s). Add these lines to it:\n%s", file, err, dconfig.TargetLines(to.Project, to.Name, to.Environment)))
+		}
+		if err := os.WriteFile(file, raw, 0o644); err != nil {
+			return a.refuse("write_failed", err.Error())
+		}
+		return a.result(map[string]any{"status": "ok", "file": file, "project": to.Project, "project_name": to.Name, "environment": to.Environment, "next": []string{"dcloud deploy"}},
+			"%s now works in %s / %s.\nNext:\n  dcloud deploy", file, to.Name, to.Environment)
+	})
 }
 
 // existingConfig is the dcloud.yaml that already covers wd: in it, or above it in the same git repository. One further up is another's.

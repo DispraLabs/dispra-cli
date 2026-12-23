@@ -14,7 +14,7 @@ import (
 	"github.com/DispraLabs/dispra-cli/internal/api"
 	"github.com/DispraLabs/dispra-cli/internal/cloud"
 	"github.com/DispraLabs/dispra-cli/internal/creds"
-	"github.com/DispraLabs/dispra-cli/internal/link"
+	"github.com/DispraLabs/dispra-cli/internal/dconfig"
 	"github.com/DispraLabs/dispra-cli/internal/out"
 )
 
@@ -28,7 +28,6 @@ type App struct {
 	prj    string
 	env    string
 	envNm  string
-	prjNm  string
 	cancel func()
 	in     *bufio.Reader
 }
@@ -143,28 +142,66 @@ func exit(err error) int {
 	return 1
 }
 
-// target resolves the project and environment: --project/--env over the folder's link; an environment name becomes its id.
-func (a *App) target() error {
+// fileTarget is the project and environment a dcloud.yaml names.
+type fileTarget struct {
+	Path        string `json:"-"`
+	Project     string `json:"project"`
+	Environment string `json:"environment"`
+}
+
+// findTarget reads which project and environment the dcloud.yaml at or above the current folder names; nil when there is no file. It reads
+// only those two keys, so that a mistake elsewhere in the file doesn't stop dcloud logs.
+func findTarget() (*fileTarget, error) {
 	wd, _ := os.Getwd()
-	l, _, err := link.Find(wd)
-	if err != nil && !errors.Is(err, link.ErrNotLinked) {
-		return a.refuse("link_unreadable", err.Error())
+	path, err := dconfig.Find(wd)
+	if err != nil {
+		return nil, nil
 	}
-	a.prj, a.prjNm = firstNonEmpty(a.Project, l.Project), l.ProjectName
+	project, environment, err := dconfig.Target(path)
+	if err != nil {
+		return nil, err
+	}
+	return &fileTarget{Path: path, Project: project, Environment: environment}, nil
+}
+
+// target resolves the project and environment: --project and --env, over those dcloud.yaml names; an environment name becomes its id.
+func (a *App) target() error {
+	a.prj = a.Project
+	want, path := a.Env.Env, ""
 	if a.prj == "" {
-		return fail(a.P.Refuse(out.Refusal{Status: "action_required", Code: "not_linked",
-			Message: "This folder isn't linked to a project. Run `dcloud link`, or pass --project prj_... --env <name>.", Action: "link"}))
-	}
-	want := a.Env.Env
-	if want == "" && a.Project == "" {
-		a.env, a.envNm = l.Environment, l.EnvironmentName
-		if a.env != "" {
-			return nil
+		t := a.File // the file this command reads (-f)
+		if t == nil {
+			var err error
+			if t, err = findTarget(); err != nil {
+				return a.refuse("invalid_config", err.Error())
+			}
+		}
+		if t == nil {
+			return fail(a.P.Refuse(out.Refusal{Status: "action_required", Code: "no_project", Action: "init",
+				Message: "There is no dcloud.yaml here or in a folder above to say which project this is. Run `dcloud init` to write one, or pass --project prj_... --env <name>."}))
+		}
+		if t.Project == "" {
+			return fail(a.P.Refuse(out.Refusal{Status: "action_required", Code: "no_project", Action: "init",
+				Message: t.Path + " doesn't say which project it is for. Add project: prj_... and environment: to it (`dcloud init` does that for you), or pass --project prj_... --env <name>."}))
+		}
+		if !strings.HasPrefix(t.Project, "prj_") {
+			return a.refuse("invalid_config", fmt.Sprintf("%s: project: is the project's id (prj_...), not %q. `dcloud projects` lists them.", t.Path, t.Project))
+		}
+		a.prj, path = t.Project, t.Path
+		if want == "" {
+			want = t.Environment
 		}
 	}
 	envs, err := a.environments()
 	if err != nil {
 		return err
+	}
+	names := make([]string, 0, len(envs))
+	for _, e := range envs {
+		names = append(names, e.Name)
+	}
+	if want == "" && path != "" && len(envs) > 1 { // never guess which of them a file means
+		return a.refuse("environment_required", fmt.Sprintf("%s doesn't name an environment: add environment: to it, or pass --env (the project has: %s).", path, strings.Join(names, ", ")))
 	}
 	if want == "" { // the environment named production, else the first one
 		for _, e := range envs {
@@ -182,11 +219,18 @@ func (a *App) target() error {
 			return nil
 		}
 	}
-	names := make([]string, 0, len(envs))
-	for _, e := range envs {
-		names = append(names, e.Name)
-	}
 	return a.refuse("environment_not_found", fmt.Sprintf("No environment %q in this project (it has: %s).", want, strings.Join(names, ", ")))
+}
+
+// projectName is the project's name for a line to people; its id when it can't be read.
+func (a *App) projectName() string {
+	var p struct {
+		Name string `json:"name"`
+	}
+	if a.cl.Do(a.ctx, "GET", "/projects/"+esc(a.prj), nil, &p) != nil || p.Name == "" {
+		return a.prj
+	}
+	return p.Name
 }
 
 type environment struct {

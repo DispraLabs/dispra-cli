@@ -61,7 +61,7 @@ func configFlags(mode string) func(*flag.FlagSet) func(Env, []string) int {
 			if code != 0 {
 				return code
 			}
-			env = targetFromFile(env, cfg)
+			env = targetFromFile(env, path, cfg)
 			return withTarget(env, func(a *App) error {
 				p, err := a.plan(cfg, *prune)
 				if err != nil {
@@ -85,22 +85,12 @@ func configFlags(mode string) func(*flag.FlagSet) func(Env, []string) int {
 	}
 }
 
-// targetFromFile: the file's own project and environment (dcloud.yaml's project: and environment:) are the target when no flag names
-// one, ahead of the folder's link: the server refuses a file applied anywhere else anyway.
-func targetFromFile(env Env, cfg json.RawMessage) Env {
-	var f struct {
-		Project     string `json:"project"`
-		Environment string `json:"environment"`
-	}
-	if json.Unmarshal(cfg, &f) != nil {
-		return env
-	}
-	if env.Project == "" && f.Project != "" {
-		env.Project = f.Project
-	}
-	if env.Env == "" && f.Environment != "" {
-		env.Env = f.Environment
-	}
+// targetFromFile makes the file a command reads (-f, or the one found) the one that says which project and environment it works in.
+func targetFromFile(env Env, path string, cfg json.RawMessage) Env {
+	t := &fileTarget{}
+	_ = json.Unmarshal(cfg, t) // the file was read strictly: both are text
+	t.Path = path
+	env.File = t
 	return env
 }
 
@@ -164,7 +154,7 @@ func configExport(env Env, file string) int {
 		if err := os.WriteFile(file, y, 0o644); err != nil {
 			return a.refuse("write_failed", err.Error())
 		}
-		a.say("Wrote %s / %s to %s.", firstNonEmpty(a.prjNm, a.prj), a.envNm, file)
+		a.say("Wrote %s / %s to %s.", a.projectName(), a.envNm, file)
 		return nil
 	})
 }

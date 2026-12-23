@@ -7,10 +7,16 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/zalando/go-keyring"
 )
 
 func initIn(t *testing.T, dir string, tty bool, stdin string, args ...string) (int, string, string, string) {
 	t.Helper()
+	keyring.MockInit() // signed out, whoever runs the tests
+	home := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", home)
+	t.Setenv("HOME", home)
 	t.Chdir(dir)
 	var o, e bytes.Buffer
 	code := runWith(append([]string{"init"}, args...), &o, &e, strings.NewReader(stdin), func(string) string { return "" }, tty)
@@ -39,9 +45,14 @@ func TestInitFromGitHub(t *testing.T) {
 	if code != 0 || !strings.Contains(file, "  shop-api:\n    source: { repo: acme/Shop.API, branch: release }\n    start: { port: 3000 }\n") {
 		t.Fatalf("exit %d\n%s\n%s", code, file, e)
 	}
-	if !strings.Contains(e, "dcloud link") || !strings.Contains(e, "dcloud deploy") {
+	if !strings.Contains(e, "dcloud login\n  dcloud init\n") || strings.Contains(file, "project:") || !strings.Contains(e, "dcloud deploy") {
 		t.Errorf("next steps: %s", e)
 	}
+	if code, o, _, again := initIn(t, dir, false, "", "--json"); code != 2 || jsonLines(t, o)[0]["code"] != "LOGIN_REQUIRED" || again != file {
+		t.Fatalf("adding the project signed out: %d %s", code, o)
+	}
+	file = "project: prj_1\n" + file
+	write(t, filepath.Join(dir, "dcloud.yaml"), file)
 	// never over a file that is there, nor beside one of the same repository
 	code, o, _, again := initIn(t, dir, false, "", "--json")
 	if code != 1 || jsonLines(t, o)[0]["code"] != "FILE_EXISTS" || again != file {

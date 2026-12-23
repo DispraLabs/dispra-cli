@@ -7,8 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/DispraLabs/dispra-cli/internal/link"
 )
 
 const (
@@ -26,11 +24,7 @@ func agentsFlags(fs *flag.FlagSet) func(Env, []string) int {
 			return env.P.Refuse(refusal("usage", "usage: dcloud agents [--print] [--claude]"))
 		}
 		wd, _ := os.Getwd()
-		l, _, err := link.Find(wd)
-		if err != nil && !errors.Is(err, link.ErrNotLinked) {
-			return env.P.Refuse(refusal("link_unreadable", err.Error()))
-		}
-		block := agentsBlock(l)
+		block := agentsBlock()
 		if *toStdout {
 			if env.JSON {
 				env.P.Result(map[string]any{"status": "ok", "block": block})
@@ -64,18 +58,11 @@ func agentsFlags(fs *flag.FlagSet) func(Env, []string) int {
 			}
 		}
 		if env.JSON {
-			res := map[string]any{"status": "ok", "files": files}
-			if l.Project != "" {
-				res["project"], res["environment"] = l.Project, l.Environment
-			}
-			env.P.Result(res)
+			env.P.Result(map[string]any{"status": "ok", "files": files})
 			return 0
 		}
 		for _, f := range files {
 			env.P.Info("%s: %s", f["path"], f["action"])
-		}
-		if l.Project == "" {
-			env.P.Info("This folder isn't linked: run `dcloud link`, then `dcloud agents` again to name the project in the block.")
 		}
 		return 0
 	}
@@ -155,20 +142,19 @@ func upsertBlock(path, block string) (string, error) {
 	return "updated", os.WriteFile(path, []byte(next), 0o644)
 }
 
-// agentsBlock is the instructions block, naming the linked project and environment when there is a link.
-func agentsBlock(l link.Link) string {
+// agentsBlock is the instructions block. It names no project: dcloud.yaml does.
+func agentsBlock() string {
 	var b strings.Builder
 	b.WriteString(agentsStart + "\n")
 	b.WriteString(`## Dispra Cloud (dcloud)
 
 This project runs on Dispra Cloud. Use ` + "`dcloud`" + `, the Dispra Cloud CLI, to deploy, read logs, and manage variables and domains.
 `)
-	if l.Project != "" {
-		fmt.Fprintf(&b, "\nLinked in `.dcloud/`: project %s (%s), environment %s (%s). Commands use them; `--env <name>` picks another environment.\n",
-			firstNonEmpty(l.ProjectName, l.Project), l.Project, firstNonEmpty(l.EnvironmentName, l.Environment), l.Environment)
-	} else {
-		b.WriteString("\nNot linked yet: `dcloud link --project prj_... --env <name> --json` (or pass `--project` and `--env` to each command).\n")
-	}
+	b.WriteString(`
+` + "`dcloud.yaml`" + ` names the project (` + "`project: prj_...`" + `) and the ` + "`environment:`" + ` every command works in; ` + "`--project` and `--env`" + ` pick others.
+On ` + "`NO_PROJECT`" + ` (exit 2), ` + "`dcloud init --project <name or prj_...> --env <name> --json`" + ` writes them (` + "`dcloud projects --json`" + ` lists the projects): ask
+the person which to use.
+`)
 	b.WriteString(`
 How to call it:
 - Add ` + "`--json`" + ` to every command: one JSON object per line on stdout. Exit 0 is done, 1 an error, 2 a person must act.

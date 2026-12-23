@@ -5,8 +5,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-
-	"github.com/DispraLabs/dispra-cli/internal/link"
 )
 
 func TestServiceDeleteAndRestore(t *testing.T) {
@@ -65,17 +63,11 @@ func TestProjects(t *testing.T) {
 	}
 
 	f.on("POST /v1/cloud/projects", map[string]any{"prj": "prj_2", "env": "env_2", "status": "created"})
-	f.on("GET "+one, map[string]any{"name": "Lab"})
-	f.on("GET "+one+"/environments", map[string]any{"environments": []any{map[string]any{"env": "env_2", "name": "development"}}})
-	if code, _, e := p.dcloud(true, "", "project", "create", "Lab", "--region", "us", "--link"); code != 0 {
+	if code, _, e := p.dcloud(true, "", "project", "create", "Lab", "--region", "us"); code != 0 || !strings.Contains(e, "dcloud init --project prj_2") {
 		t.Fatalf("create: %d %s", code, e)
 	}
 	if b := f.body(t, "POST /v1/cloud/projects", 0); b["org"] != "ws_1" || b["name"] != "Lab" || b["region"] != "us" {
 		t.Fatalf("create body %v", b)
-	}
-	wd, _ := os.Getwd()
-	if l, _, err := link.Find(wd); err != nil || l.Project != "prj_2" || l.Environment != "env_2" {
-		t.Fatalf("link %+v %v", l, err)
 	}
 
 	f.on("PATCH "+one, map[string]any{"status": "updated"})
@@ -103,14 +95,12 @@ func TestProjects(t *testing.T) {
 	if code, _, e := p.dcloud(true, "", "--yes", "project", "delete", "Twin"); code == 0 || !strings.Contains(e, "prj_3") || len(f.called("DELETE ")) != 0 {
 		t.Fatalf("ambiguous: %d %s", code, e)
 	}
-	if code, _, e := p.dcloud(true, "Lab\n", "project", "delete", "Lab"); code != 0 || !strings.Contains(e, "no longer linked") {
+	inFolder(t, "project: prj_2\n")
+	if code, _, e := p.dcloud(true, "Lab\n", "project", "delete", "Lab"); code != 0 || !strings.Contains(e, "still names it") {
 		t.Fatalf("delete: %d %s", code, e)
 	}
 	if b := f.body(t, "DELETE "+one, 0); b["confirm"] != true {
 		t.Fatalf("body %v", b)
-	}
-	if _, _, err := link.Find(wd); err == nil {
-		t.Fatal("still linked to a deleted project")
 	}
 
 	// a project key neither lists nor creates; a refusal of the preview deletes nothing

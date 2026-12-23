@@ -39,8 +39,8 @@ type Common struct {
 func commonFlags(fs *flag.FlagSet, c *Common) {
 	fs.BoolVar(&c.JSON, "json", c.JSON, "one JSON object per line on stdout")
 	fs.BoolVar(&c.Yes, "yes", c.Yes, "answer confirmations (does not turn on agent mode)")
-	fs.StringVar(&c.Project, "project", c.Project, "project id (prj_...), over the folder's link")
-	fs.StringVar(&c.Env, "env", c.Env, "environment name or id, over the folder's link")
+	fs.StringVar(&c.Project, "project", c.Project, "project id (prj_...), over dcloud.yaml's project:")
+	fs.StringVar(&c.Env, "env", c.Env, "environment name or id, over dcloud.yaml's environment:")
 }
 
 // Env is what commands get to work with.
@@ -50,6 +50,7 @@ type Env struct {
 	Stdin     io.Reader
 	AgentMode bool
 	AgentName string
+	File      *fileTarget // the dcloud.yaml this command reads, when it reads one: it names the project and environment
 	Getenv    func(string) string
 	Client    func() (api.Client, error) // the API host (sessions), with User-Agent set
 	// RunHeader is this run's X-Trace-Id and X-Flow (cli.<command>:<key>), sent on every request so the server's records of one run
@@ -105,14 +106,12 @@ func init() {
 		"login":        {"login [--no-browser]", "sign in through the browser (device login)", loginFlags},
 		"whoami":       {"whoami", "who this sign-in is", noFlags(cmdWhoami)},
 		"logout":       {"logout", "sign out on this device", noFlags(cmdLogout)},
-		"link":         {"link [--project prj_...] [--env name]", "link this folder to a project and environment (.dcloud/)", noFlags(cmdLink)},
-		"unlink":       {"unlink", "remove this folder's link", noFlags(cmdUnlink)},
 		"status":       {"status", "the environment's services and their deployments", noFlags(cmdStatus)},
 		"services":     {"services", "same as status", noFlags(cmdStatus)},
 		"service":      {"service delete <service> | restore <svc_...>", "delete a service, or bring back one deleted less than 7 days ago", serviceFlags},
 		"delete":       {"delete <service>", "delete a service (asks first; its volumes are kept)", noFlags(cmdDelete)},
 		"projects":     {"projects", "your workspace's projects", noFlags(cmdProjects)},
-		"project":      {"project create <name> [--region india|us] [--link] | show <project> | update <project> [--name <new>] [--description <text>] | delete <project>", "create, show, change or delete a project", projectFlags},
+		"project":      {"project create <name> [--region india|us] | show <project> | update <project> [--name <new>] [--description <text>] | delete <project>", "create, show, change or delete a project", projectFlags},
 		"environments": {"environments", "the project's environments", noFlags(cmdEnvironments)},
 		"env":          {"env create <name> [--from <env>]", "create an environment (copying another's services)", envFlags},
 		"open":         {"open [service]", "open the dashboard page", noFlags(cmdOpen)},
@@ -145,7 +144,7 @@ func init() {
 		"plan":         {"plan [-f dcloud.yaml] [--prune]", "what applying dcloud.yaml would change", configFlags("plan")},
 		"apply":        {"apply [-f dcloud.yaml] [--prune] [--no-deploy]", "apply dcloud.yaml (shows the plan, then asks); --prune also deletes what it leaves out", configFlags("apply")},
 		"config":       {"config export | validate [-f dcloud.yaml]", "write the environment as dcloud.yaml, or check a file", configFlags("config")},
-		"init":         {"init [--name web] [--port 3000] [--branch main] [--upload]", "write a first dcloud.yaml from this folder: its GitHub repository and branch", initFlags},
+		"init":         {"init [--project <project>] [--env name] [--name web] [--port 3000] [--branch main] [--upload]", "write a first dcloud.yaml from this folder (its project, environment, GitHub repository and branch), or add the project to one", initFlags},
 		"github":       {"github | github connect [owner/repo] [--no-browser]", "the GitHub repositories Dispra can deploy, or connect one through the browser", githubFlags},
 		"templates":    {"templates [search words] [--tag t]", "search the template Marketplace", templatesFlags},
 		"template":     {"template <slug> [--docs [path]]", "a Marketplace template: what it creates, the variables to set, its docs", templateFlags},
@@ -171,7 +170,7 @@ func usage(w io.Writer) {
 	for _, n := range names {
 		fmt.Fprintf(w, "  %-13s %s\n", n, commands[n].help)
 	}
-	fmt.Fprintln(w, "\nSign in with `dcloud login`, or set DCLOUD_TOKEN to a project key (CI). Link a folder with `dcloud link`.")
+	fmt.Fprintln(w, "\nSign in with `dcloud login`, or set DCLOUD_TOKEN to a project key (CI). dcloud.yaml says which project and\nenvironment a folder works in: `dcloud init` writes it.")
 }
 
 // printVersion: "dcloud 0.1.0" for a person, {"version":"0.1.0"} with --json.
@@ -211,7 +210,11 @@ func runWith(args []string, stdout, stderr io.Writer, stdin io.Reader, getenv fu
 	cmd, ok := commands[name]
 	if !ok {
 		p := out.Printer{JSON: c.JSON, Out: stdout, Err: stderr}
-		return p.Refuse(out.Refusal{Status: "refused", Code: "unknown_command", Message: "unknown command: " + name + " (dcloud help lists them)"})
+		msg := "unknown command: " + name + " (dcloud help lists them)"
+		if name == "link" || name == "unlink" {
+			msg = "dcloud " + name + " is gone: dcloud.yaml says which project and environment a folder works in (project: and environment:). `dcloud init` writes them."
+		}
+		return p.Refuse(out.Refusal{Status: "refused", Code: "unknown_command", Message: msg})
 	}
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(stderr)

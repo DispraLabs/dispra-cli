@@ -38,7 +38,7 @@ func deployFlags(action string) func(*flag.FlagSet) func(Env, []string) int {
 					}
 				}
 				if f != nil {
-					env = targetFromFile(env, f.cfg)
+					env = targetFromFile(env, f.path, f.cfg)
 				}
 			}
 			return withTarget(env, func(a *App) error {

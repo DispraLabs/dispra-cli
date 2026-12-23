@@ -481,20 +481,6 @@ func TestConsoleURL(t *testing.T) {
 	}
 }
 
-// dcloud.yaml's project: and environment: are the target when no flag names one; flags still win.
-func TestTargetFromFile(t *testing.T) {
-	cfg := []byte(`{"project":"prj_f","environment":"staging","services":{}}`)
-	if e := targetFromFile(Env{}, cfg); e.Project != "prj_f" || e.Env != "staging" {
-		t.Fatalf("from the file: %+v", e.Common)
-	}
-	if e := targetFromFile(Env{Common: Common{Project: "prj_x", Env: "dev"}}, cfg); e.Project != "prj_x" || e.Env != "dev" {
-		t.Fatalf("flags win: %+v", e.Common)
-	}
-	if e := targetFromFile(Env{}, []byte(`{"services":{}}`)); e.Project != "" || e.Env != "" {
-		t.Fatalf("a file without them leaves the link to decide: %+v", e.Common)
-	}
-}
-
 func TestScaleAutoscale(t *testing.T) {
 	f := newFakeAPI(t)
 	f.on("GET /v1/cloud/services/svc_1/settings", map[string]any{"generation": "7", "cpu_millis": "500", "memory_mb": "1024", "disk_mb": "1024", "replicas": 2,
