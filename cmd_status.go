@@ -47,13 +47,13 @@ func cmdStatus(env Env, _ []string) int {
 			a.P.Result(map[string]any{"project": a.prj, "environment": a.env, "environment_name": a.envNm, "services": svcs})
 			return nil
 		}
-		a.say("%s / %s", a.projectName(), a.envNm)
+		a.P.Title(a.projectName() + " / " + a.envNm)
 		rows := make([][]string, 0, len(svcs))
 		for _, s := range svcs {
-			rows = append(rows, []string{s.Name, dash(s.DepState), dash(s.Dep), fmt.Sprintf("%dm", s.CPUMillis), fmt.Sprintf("%dMi", s.MemoryMB), s.Svc})
+			rows = append(rows, []string{s.Name, dash(s.DepState), dash(s.Dep), vcpu(s.CPUMillis), memory(s.MemoryMB), s.Svc})
 		}
 		if len(rows) == 0 {
-			a.say("No services yet. Add them to dcloud.yaml and run dcloud apply.")
+			a.say("No services yet.\n> Write a first dcloud.yaml: dcloud init\n> Create and deploy what it has: dcloud deploy")
 			return nil
 		}
 		a.table([]string{"SERVICE", "STATE", "DEPLOYMENT", "CPU", "MEMORY", "ID"}, rows)
@@ -75,9 +75,9 @@ func cmdEnvironments(env Env, _ []string) int {
 		for _, e := range envs {
 			mark := ""
 			if e.Env == a.env {
-				mark = "*"
+				mark = " (current)"
 			}
-			rows = append(rows, []string{mark + e.Name, dash(e.Status), fmt.Sprint(e.ServiceCount), e.Env})
+			rows = append(rows, []string{e.Name + mark, dash(e.Status), fmt.Sprint(e.ServiceCount), e.Env})
 		}
 		a.table([]string{"ENVIRONMENT", "STATUS", "SERVICES", "ID"}, rows)
 		return nil
@@ -113,7 +113,7 @@ func envFlags(fs *flag.FlagSet) func(Env, []string) int {
 			if a.JSON {
 				a.P.Result(out)
 			} else {
-				a.say("Created %s (%v). Use it with --env %s, or name it in dcloud.yaml: environment: %s", args[1], out["env"], args[1], args[1])
+				a.done("Created the environment %s (%v).\n> Use it for one command: dcloud status --env %s\n> Use it in this folder, in dcloud.yaml: environment: %s", args[1], out["env"], args[1], args[1])
 			}
 			return nil
 		})
@@ -136,11 +136,15 @@ func cmdOpen(env Env, args []string) int {
 			}
 			u += "/" + esc(s.Svc)
 		}
-		if a.JSON || a.AgentMode {
+		if a.JSON {
 			a.P.Result(map[string]any{"url": u})
 			return nil
 		}
-		a.say("%s", u)
+		if a.AgentMode { // nobody's browser to open: the address is the answer
+			fmt.Fprintln(a.stdout(), u)
+			return nil
+		}
+		a.done("Opening %s", u)
 		return openURL(u)
 	})
 }

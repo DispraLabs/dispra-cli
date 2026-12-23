@@ -7,6 +7,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	"github.com/DispraLabs/dispra-cli/internal/out"
 )
 
 // Networking (cloud-core 0071): a project's static IPs, VPCs (each environment's default one, and custom ones with subnets per region and a
@@ -143,7 +145,7 @@ func (a *App) result(v any, format string, args ...any) error {
 	if a.JSON {
 		a.P.Result(v)
 	} else {
-		a.say(format, args...)
+		a.P.Done(format, args...)
 	}
 	return nil
 }
@@ -166,7 +168,7 @@ func cmdIPs(env Env, _ []string) int {
 			return nil
 		}
 		if len(ips) == 0 {
-			a.say("%s has no static IPs. Reserve one with: dcloud ip reserve <name> --region india (%s)", a.projectName(), staticIPPrice)
+			a.say("%s has no static IPs. One costs %s.\n> Reserve one: dcloud ip reserve <name> --region india", a.projectName(), staticIPPrice)
 			return nil
 		}
 		rows := [][]string{}
@@ -179,7 +181,7 @@ func cmdIPs(env Env, _ []string) int {
 				use = "NAT " + *ip.NATGateway
 			}
 			if ip.HoldUntil != nil {
-				use += " (on hold until " + *ip.HoldUntil + ")"
+				use += " (on hold until " + when(*ip.HoldUntil) + ")"
 			}
 			rows = append(rows, []string{ip.Name, ip.Address, where(ip.City, ip.Region), use, ip.Pip})
 		}
@@ -219,7 +221,16 @@ func ipFlags(fs *flag.FlagSet) func(Env, []string) int {
 				if err := a.do("POST", "/projects/"+esc(a.prj)+"/ips", body, &ip); err != nil {
 					return err
 				}
-				return a.result(ip, "Reserved %s (%s) in %s. Attach it with: dcloud ip attach %s <service>", ip.Address, ip.Name, where(ip.City, ip.Region), ip.Name)
+				if a.JSON {
+					a.P.Result(ip)
+					return nil
+				}
+				a.done("Reserved %s.", ip.Address)
+				a.ipCard(ip)
+				if ip.AttachedTo == nil {
+					a.say("> Attach it: dcloud ip attach %s <service>", ip.Name)
+				}
+				return nil
 			}
 			ip, err := a.staticIPByName(args[1])
 			if err != nil {
@@ -231,13 +242,7 @@ func ipFlags(fs *flag.FlagSet) func(Env, []string) int {
 					a.P.Result(ip)
 					return nil
 				}
-				use := "-"
-				if ip.AttachedTo != nil {
-					use = ip.AttachedTo.Name
-				} else if ip.NATGateway != nil {
-					use = "NAT gateway " + *ip.NATGateway
-				}
-				a.table([]string{"", ""}, [][]string{{"static ip", ip.Name + " (" + ip.Pip + ")"}, {"address", ip.Address}, {"region", where(ip.City, ip.Region)}, {"attached to", use}, {"price", staticIPPrice}})
+				a.ipCard(ip)
 				return nil
 			case "attach":
 				s, err := a.service(args[2])
@@ -275,6 +280,17 @@ func ipFlags(fs *flag.FlagSet) func(Env, []string) int {
 			return a.result(out, "Released %s.", ip.Address)
 		})
 	}
+}
+
+func (a *App) ipCard(ip staticIP) {
+	use := "nothing yet"
+	if ip.AttachedTo != nil {
+		use = ip.AttachedTo.Name
+	} else if ip.NATGateway != nil {
+		use = "NAT gateway " + *ip.NATGateway
+	}
+	a.card(ip.Name, out.Field{Name: "Address", Value: ip.Address}, out.Field{Name: "ID", Value: ip.Pip}, out.Field{Name: "Region", Value: where(ip.City, ip.Region)},
+		out.Field{Name: "Attached to", Value: use}, out.Field{Name: "Price", Value: staticIPPrice})
 }
 
 /* ---------------------------------------------------------------- VPCs */
@@ -335,7 +351,7 @@ func vpcFlags(fs *flag.FlagSet) func(Env, []string) int {
 				if err := a.do("POST", "/projects/"+esc(a.prj)+"/vpcs", body, &v); err != nil {
 					return err
 				}
-				return a.result(v, "Created VPC %s (%s). Add a subnet per region with: dcloud vpc subnet add %s <name> --region india --cidr <range>", v.Name, *cidr, v.Name)
+				return a.result(v, "Created VPC %s (%s).\n> Add a subnet per region: dcloud vpc subnet add %s <name> --region india --cidr <range>", v.Name, *cidr, v.Name)
 			}
 			name := args[1]
 			if strings.HasPrefix(sub, "subnet ") || sub == "firewall set" {
@@ -365,7 +381,7 @@ func vpcFlags(fs *flag.FlagSet) func(Env, []string) int {
 				if err := a.do("POST", "/vpcs/"+esc(v.VPC)+"/subnets", map[string]any{"name": args[3], "region": *region, "cidr": *cidr}, &s); err != nil {
 					return err
 				}
-				return a.result(s, "Added subnet %s (%s, gateway %s) in %s. Move a service into it with: dcloud network <service> --subnet %s/%s", s.Name, s.CIDR, s.Gateway, where(s.City, s.Region), v.Name, s.Name)
+				return a.result(s, "Added subnet %s (%s, gateway %s) in %s.\n> Move a service into it: dcloud network <service> --subnet %s/%s", s.Name, s.CIDR, s.Gateway, where(s.City, s.Region), v.Name, s.Name)
 			case "subnet delete":
 				for _, s := range v.SubnetList {
 					if s.Name == args[3] || s.Sbn == args[3] {
@@ -406,7 +422,7 @@ func vpcFlags(fs *flag.FlagSet) func(Env, []string) int {
 				a.P.Result(fw)
 				return nil
 			}
-			a.say("Saved %d firewall rules on %s. They apply on every node within a minute.", len(rules), v.Name)
+			a.done("Saved %d firewall rules on %s. They apply on every node within a minute.", len(rules), v.Name)
 			return nil
 		})
 	}
@@ -421,7 +437,8 @@ func (a *App) vpcShow(v vpc) error {
 	if v.CIDR != nil {
 		rng = *v.CIDR
 	}
-	a.table([]string{"", ""}, [][]string{{"vpc", v.Name + " (" + v.VPC + ")"}, {"kind", v.Kind}, {"range", rng}, {"services", strconv.Itoa(v.Services)}, {"description", dash(v.Description)}})
+	a.card(v.Name, out.Field{Name: "ID", Value: v.VPC}, out.Field{Name: "Kind", Value: v.Kind}, out.Field{Name: "Range", Value: rng}, out.Field{Name: "Services", Value: strconv.Itoa(v.Services)},
+		out.Field{Name: "Description", Value: v.Description})
 	if len(v.SubnetList) > 0 {
 		rows := [][]string{}
 		for _, s := range v.SubnetList {
@@ -488,7 +505,7 @@ func cmdNATs(env Env, _ []string) int {
 			return nil
 		}
 		if len(ns) == 0 {
-			a.say("%s has no NAT gateways. Create one with: dcloud nat create <name> --vpc <vpc> --region india", a.projectName())
+			a.say("%s has no NAT gateways.\n> Create one: dcloud nat create <name> --vpc <vpc> --region india", a.projectName())
 			return nil
 		}
 		rows := [][]string{}
@@ -643,9 +660,12 @@ func networkFlags(fs *flag.FlagSet) func(Env, []string) int {
 			if sn := pick("subnet", "name"); sn != "" {
 				subnetText = pick("vpc", "name") + "/" + sn + " (" + pick("subnet", "cidr") + ")"
 			}
-			a.table([]string{"", ""}, [][]string{{"service", s.Name}, {"network", subnetText}, {"static ip", dash(pick("static_ip", "address"))}, {"outbound", fmt.Sprint(n["outbound"])}})
+			if len(body) > 0 {
+				a.done("Changed the network of %s.", s.Name)
+			}
+			a.card(s.Name, out.Field{Name: "Network", Value: subnetText}, out.Field{Name: "Static IP", Value: dash(pick("static_ip", "address"))}, out.Field{Name: "Leaves from", Value: str(n["outbound"])})
 			if r, _ := n["needs_redeploy"].(bool); r {
-				a.say("Deploy %s to move it: dcloud redeploy %s", s.Name, s.Name)
+				a.say("> Deploy %s to move it: dcloud redeploy %s", s.Name, s.Name)
 			}
 			return nil
 		})

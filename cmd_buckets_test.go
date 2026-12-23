@@ -14,7 +14,7 @@ func TestBuckets(t *testing.T) {
 		"links": []any{map[string]any{"svc": "svc_1", "name": "api"}}}
 	f.on("GET /v1/cloud/environments/env_1/buckets", map[string]any{"buckets": []any{bkt}})
 	code, out, e := f.dcloud(t, "buckets")
-	if code != 0 || !strings.Contains(out, "uploads") || !strings.Contains(out, "3.0Gi") || !strings.Contains(out, "public") || !strings.Contains(out, "api") {
+	if code != 0 || !strings.Contains(out, "uploads") || !strings.Contains(out, "3 GiB") || !strings.Contains(out, "public") || !strings.Contains(out, "api") {
 		t.Fatalf("list: %d %q %q", code, out, e)
 	}
 

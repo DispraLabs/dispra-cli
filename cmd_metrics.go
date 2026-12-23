@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"sort"
 	"strconv"
+
+	"github.com/DispraLabs/dispra-cli/internal/out"
 )
 
 // metricsFlags prints a service's metrics over a range: CPU, memory and network out per replica (the agents' one-minute usage windows) and
@@ -91,33 +93,39 @@ func printMetrics(a *App, name, rng string, m metrics) {
 			peak = p.MemoryPeakBytes
 		}
 	}
-	rows := [][]string{}
+	look := a.P.OutLook
+	rows := []out.Field{}
+	pct := func(v, limit float64) string { // the gauge, when there is a limit to fill
+		if limit <= 0 {
+			return ""
+		}
+		return look.Bar(100 * v / limit)
+	}
 	if len(m.Series) > 0 {
 		last := m.Series[len(m.Series)-1]
-		rows = append(rows, []string{"CPU (newest minute, avg per replica)", fmt.Sprintf("%.0fm", last.CPUMillis) + ofLimit(last.CPUMillis, float64(m.Limits.CPUMillis), fmt.Sprintf("%dm", m.Limits.CPUMillis))})
-		rows = append(rows, []string{"Memory (peak in range)", human(peak) + ofLimit(float64(peak), float64(memLimit), human(memLimit))})
-		rows = append(rows, []string{"Network out (newest minute)", human(int64(last.EgressBps)) + "/s"})
+		rows = append(rows, out.Field{Name: "CPU (newest minute, per replica)", Gauge: pct(last.CPUMillis, float64(m.Limits.CPUMillis)), Value: vcpu(int(last.CPUMillis+0.5)) + ofLimit(last.CPUMillis, float64(m.Limits.CPUMillis), vcpu(m.Limits.CPUMillis))})
+		rows = append(rows, out.Field{Name: "Memory (peak)", Gauge: pct(float64(peak), float64(memLimit)), Value: human(peak) + ofLimit(float64(peak), float64(memLimit), human(memLimit))})
+		rows = append(rows, out.Field{Name: "Network out (newest minute)", Value: human(int64(last.EgressBps)) + "/s"})
 	}
 	if m.Disk != nil {
-		rows = append(rows, []string{"Disk", human(m.Disk.UsedBytes) + ofLimit(float64(m.Disk.UsedBytes), float64(m.Disk.SizeBytes), human(m.Disk.SizeBytes))})
+		rows = append(rows, out.Field{Name: "Disk", Gauge: pct(float64(m.Disk.UsedBytes), float64(m.Disk.SizeBytes)), Value: human(m.Disk.UsedBytes) + ofLimit(float64(m.Disk.UsedBytes), float64(m.Disk.SizeBytes), human(m.Disk.SizeBytes))})
 	}
 	if r := m.Requests; r != nil {
 		s := r.Summary
 		secs := float64(max(1, len(r.Series)) * max(1, m.StepS))
-		rows = append(rows, []string{"Requests", fmt.Sprintf("%d (%.1f/s)", s.Requests, float64(s.Requests)/secs)})
+		rows = append(rows, out.Field{Name: "Requests", Value: fmt.Sprintf("%d (%.1f/s)", s.Requests, float64(s.Requests)/secs)})
 		if s.Requests > 0 {
-			rows = append(rows, []string{"Errors", fmt.Sprintf("%.2f%% (%d app 5xx, %d at the edge)", 100*float64(s.App5xx+s.EdgeFailed)/float64(s.Requests), s.App5xx, s.EdgeFailed)})
+			rows = append(rows, out.Field{Name: "Errors", Value: fmt.Sprintf("%.2f%% (%d app 5xx, %d at the edge)", 100*float64(s.App5xx+s.EdgeFailed)/float64(s.Requests), s.App5xx, s.EdgeFailed)})
 		}
 		if s.P95ms != nil && s.P50ms != nil {
-			rows = append(rows, []string{"Latency", fmt.Sprintf("p50 %d ms, p95 %d ms", *s.P50ms, *s.P95ms)})
+			rows = append(rows, out.Field{Name: "Latency", Value: fmt.Sprintf("p50 %d ms, p95 %d ms", *s.P50ms, *s.P95ms)})
 		}
 	}
-	a.say("%s, last %s:", name, rng)
 	if len(rows) == 0 {
-		a.say("Nothing was reported in this range: numbers appear a minute after the service runs.")
+		a.say("%s, last %s: nothing was reported in this range: numbers appear a minute after the service runs.", name, rng)
 		return
 	}
-	a.table([]string{"METRIC", "VALUE"}, rows)
+	a.card(name+", last "+rng, rows...)
 	if len(m.Replicas) == 0 {
 		return
 	}
@@ -126,11 +134,10 @@ func printMetrics(a *App, name, rng string, m metrics) {
 	for _, r := range m.Replicas {
 		cpu, mem := "-", "-"
 		if r.Latest != nil {
-			cpu, mem = fmt.Sprintf("%.0fm", r.Latest.CPUMillis), human(r.Latest.MemoryBytes)
+			cpu, mem = vcpu(int(r.Latest.CPUMillis+0.5)), human(r.Latest.MemoryBytes)
 		}
 		reps = append(reps, []string{strconv.Itoa(r.Slot), r.Cell, r.Node, dash(r.State), cpu, mem})
 	}
-	fmt.Fprintln(a.stdout())
 	a.table([]string{"REPLICA", "CELL", "NODE", "STATE", "CPU", "MEMORY"}, reps)
 }
 

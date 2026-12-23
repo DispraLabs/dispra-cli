@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/DispraLabs/dispra-cli/internal/api"
+	"github.com/DispraLabs/dispra-cli/internal/out"
 )
 
 // Object storage buckets (cloud-core 0070): S3-compatible, reached at the region's endpoint with keys of their own. A bucket is a variable owner
@@ -86,7 +87,7 @@ func cmdBuckets(env Env, _ []string) int {
 			return nil
 		}
 		if len(bs) == 0 {
-			a.say("%s has no buckets. Create one with: dcloud bucket create <name> --region india", a.envNm)
+			a.say("%s has no buckets.\n> Create one: dcloud bucket create <name> --region india", a.envNm)
 			return nil
 		}
 		rows := [][]string{}
@@ -99,24 +100,11 @@ func cmdBuckets(env Env, _ []string) int {
 			if b.Public {
 				access = "public"
 			}
-			rows = append(rows, []string{b.Name, firstNonEmpty(b.City, b.Region), size(b.StoredBytes), strconv.FormatInt(b.ObjectCount, 10), access, dash(strings.Join(ls, ", ")), b.Bkt})
+			rows = append(rows, []string{b.Name, firstNonEmpty(b.City, b.Region), human(b.StoredBytes), strconv.FormatInt(b.ObjectCount, 10), access, dash(strings.Join(ls, ", ")), b.Bkt})
 		}
 		a.table([]string{"BUCKET", "REGION", "STORED", "OBJECTS", "ACCESS", "LINKED", "ID"}, rows)
 		return nil
 	})
-}
-
-// size prints bytes in the largest binary unit that keeps a number of at least 1.
-func size(b int64) string {
-	switch {
-	case b >= 1<<30:
-		return fmt.Sprintf("%.1fGi", float64(b)/(1<<30))
-	case b >= 1<<20:
-		return fmt.Sprintf("%.1fMi", float64(b)/(1<<20))
-	case b >= 1<<10:
-		return fmt.Sprintf("%.1fKi", float64(b)/(1<<10))
-	}
-	return fmt.Sprintf("%dB", b)
 }
 
 const bucketUsage = "usage: dcloud bucket create <name> --region india|us [--public] | show <name> | public <name> on|off | quota <name> <50Gi|none> | delete <name>" +
@@ -191,7 +179,9 @@ func (a *App) bucketCreate(name, region string, public bool) error {
 		a.P.Result(b)
 		return nil
 	}
-	a.say("Created bucket %s in %s (%s). Give it to a service with: dcloud bucket link %s <service>", b.Name, firstNonEmpty(b.City, b.Region), b.Bkt, b.Name)
+	a.done("Created the bucket %s.", b.Name)
+	a.bucketCard(b)
+	a.say("> Give it to a service: dcloud bucket link %s <service>", b.Name)
 	return nil
 }
 
@@ -200,26 +190,27 @@ func (a *App) bucketShow(b bucket) error {
 		a.P.Result(b)
 		return nil
 	}
+	a.bucketCard(b)
+	a.say("Variables can refer to it: {{ %s.BUCKET }}, {{ %s.REGION }}, {{ %s.$URL.s3 }}", b.Name, b.Name, b.Name)
+	return nil
+}
+
+func (a *App) bucketCard(b bucket) {
 	files, quota := "private", "none"
 	if b.FilesURL != nil {
 		files = *b.FilesURL + "/<key>"
 	}
 	if b.QuotaBytes != nil {
-		quota = size(*b.QuotaBytes)
+		quota = human(*b.QuotaBytes)
 	}
 	ls := []string{}
 	for _, l := range b.Links {
 		ls = append(ls, firstNonEmpty(l.Name, l.Svc))
 	}
-	rows := [][]string{
-		{"bucket", b.Name + " (" + b.Bkt + ")"}, {"region", firstNonEmpty(b.City, b.Region)}, {"state", b.State},
-		{"endpoint", b.Endpoint + "  (AWS_ENDPOINT_URL_S3)"}, {"s3 region", b.AWSRegion + "  (AWS_REGION)"}, {"s3 name", b.S3Name + "  (BUCKET_NAME)"},
-		{"public files", files}, {"stored", size(b.StoredBytes) + ", " + strconv.FormatInt(b.ObjectCount, 10) + " objects"}, {"quota", quota},
-		{"linked", dash(strings.Join(ls, ", "))},
-	}
-	a.table([]string{"", ""}, rows)
-	a.say("Variables can refer to it: {{ %s.BUCKET }}, {{ %s.REGION }}, {{ %s.$URL.s3 }}", b.Name, b.Name, b.Name)
-	return nil
+	a.card(b.Name, out.Field{Name: "ID", Value: b.Bkt}, out.Field{Name: "Region", Value: firstNonEmpty(b.City, b.Region)}, out.Field{Name: "State", Value: b.State},
+		out.Field{Name: "Public files", Value: files}, out.Field{Name: "Stored", Value: human(b.StoredBytes) + ", " + count(b.ObjectCount, "object", "objects")}, out.Field{Name: "Quota", Value: quota},
+		out.Field{Name: "Linked to", Value: strings.Join(ls, ", ")}, out.Field{Name: "AWS_ENDPOINT_URL_S3", Value: b.Endpoint}, out.Field{Name: "AWS_REGION", Value: b.AWSRegion},
+		out.Field{Name: "BUCKET_NAME", Value: b.S3Name})
 }
 
 func (a *App) bucketPatch(b bucket, body map[string]any, done string) error {
@@ -230,7 +221,7 @@ func (a *App) bucketPatch(b bucket, body map[string]any, done string) error {
 	if a.JSON {
 		a.P.Result(nb)
 	} else {
-		a.say("%s", done)
+		a.done("%s", done)
 	}
 	return nil
 }
@@ -261,7 +252,7 @@ func (a *App) bucketQuota(b bucket, q string) error {
 }
 
 func (a *App) bucketDelete(b bucket) error {
-	if err := a.confirm(fmt.Sprintf("Delete bucket %s and every file in it (%s, %d objects)? Its keys stop at once, its links are removed, and there is no undo.", b.Name, size(b.StoredBytes), b.ObjectCount)); err != nil {
+	if err := a.confirm(fmt.Sprintf("Delete bucket %s and every file in it (%s, %d objects)? Its keys stop at once, its links are removed, and there is no undo.", b.Name, human(b.StoredBytes), b.ObjectCount)); err != nil {
 		return err
 	}
 	var out map[string]any
@@ -271,7 +262,7 @@ func (a *App) bucketDelete(b bucket) error {
 	if a.JSON {
 		a.P.Result(out)
 	} else {
-		a.say("Deleting %s: its files are being removed. Services that were linked lose its variables at their next deployment.", b.Name)
+		a.done("Deleting %s: its files are being removed. Services that were linked lose its variables at their next deployment.", b.Name)
 	}
 	return nil
 }
@@ -297,7 +288,7 @@ func (a *App) bucketKeys(b bucket) error {
 		return nil
 	}
 	if len(ks) == 0 {
-		a.say("%s has no keys. Make one with: dcloud bucket key create %s <key-name>, or link it to a service.", b.Name, b.Name)
+		a.say("%s has no keys.\n> Make one: dcloud bucket key create %s <key-name>\n> Give it to a service: dcloud bucket link %s <service>", b.Name, b.Name, b.Name)
 		return nil
 	}
 	rows := [][]string{}
@@ -307,7 +298,7 @@ func (a *App) bucketKeys(b bucket) error {
 		case k.RevokedAt != nil:
 			state = "revoked"
 		case k.ExpiresAt != nil:
-			state = "until " + *k.ExpiresAt
+			state = "active (until " + when(*k.ExpiresAt) + ")"
 		}
 		by := "by hand"
 		if k.ManagedBySvc != nil {
@@ -315,7 +306,7 @@ func (a *App) bucketKeys(b bucket) error {
 		}
 		used := "never"
 		if k.LastUsedAt != nil {
-			used = *k.LastUsedAt
+			used = when(*k.LastUsedAt)
 		}
 		rows = append(rows, []string{k.Name, k.Permission, dash(k.Prefix), k.AccessKeyID, state, by, used, k.Key})
 	}
@@ -348,9 +339,9 @@ func (a *App) bucketKeyCreate(b bucket, name, perm, prefix, expires string) erro
 		a.P.Result(k)
 		return nil
 	}
-	a.say("Created key %s (%s) for %s. The secret is shown this once: store it now.", k.Name, k.Permission, b.Name)
-	a.table([]string{"", ""}, [][]string{{"AWS_ENDPOINT_URL_S3", b.Endpoint}, {"AWS_REGION", b.AWSRegion}, {"BUCKET_NAME", b.S3Name},
-		{"AWS_ACCESS_KEY_ID", k.AccessKeyID}, {"AWS_SECRET_ACCESS_KEY", k.Secret}})
+	a.done("Created the key %s (%s) for %s.", k.Name, k.Permission, b.Name)
+	a.P.Warn("the secret is shown this once: store it now.")
+	a.P.Lines("AWS_ENDPOINT_URL_S3="+b.Endpoint, "AWS_REGION="+b.AWSRegion, "BUCKET_NAME="+b.S3Name, "AWS_ACCESS_KEY_ID="+k.AccessKeyID, "AWS_SECRET_ACCESS_KEY="+k.Secret)
 	return nil
 }
 
@@ -381,7 +372,7 @@ func (a *App) bucketKeyRevoke(b bucket, key string) error {
 	if a.JSON {
 		a.P.Result(out)
 	} else {
-		a.say("Revoked key %s of %s.", key, b.Name)
+		a.done("Revoked key %s of %s.", key, b.Name)
 	}
 	return nil
 }
@@ -415,7 +406,7 @@ func (a *App) bucketLink(b bucket, svcName, varPrefix, perm string) error {
 			vars = append(vars, fmt.Sprint(v))
 		}
 	}
-	a.say("Linked %s to %s: it gets %s at its next deployment: dcloud redeploy %s", b.Name, svc.Name, strings.Join(vars, ", "), svc.Name)
+	a.done("Linked %s to %s: it gets %s at its next deployment.\n> Deploy it now: dcloud redeploy %s", b.Name, svc.Name, strings.Join(vars, ", "), svc.Name)
 	return nil
 }
 
@@ -434,7 +425,7 @@ func (a *App) bucketUnlink(b bucket, svcName string) error {
 	if a.JSON {
 		a.P.Result(out)
 	} else {
-		a.say("Unlinked %s from %s. Redeploy it to drop the variables: dcloud redeploy %s", b.Name, svc.Name, svc.Name)
+		a.done("Unlinked %s from %s.\n> Redeploy it to drop the variables: dcloud redeploy %s", b.Name, svc.Name, svc.Name)
 	}
 	return nil
 }
@@ -466,13 +457,11 @@ func (a *App) bucketUsage(b bucket, rng string) error {
 		return err
 	}
 	s := u.Summary
-	a.table([]string{"", ""}, [][]string{
-		{"now", fmt.Sprintf("%s, %d objects", size(u.StoredBytes), u.ObjectCount)},
-		{"storage", fmt.Sprintf("%.3f GiB-months over %s (₹2 per GiB-month)", s.GibMonths, rng)},
-		{"downloads", size(s.EgressBytes) + " billed as egress (₹1.50 per GiB)"},
-		{"uploads", size(s.IngressBytes) + " (free)"},
-		{"requests", strconv.FormatInt(s.Requests, 10) + " (free)"},
-	})
+	a.card(b.Name+", last "+rng, out.Field{Name: "Now", Value: human(u.StoredBytes) + ", " + count(u.ObjectCount, "object", "objects")},
+		out.Field{Name: "Storage", Value: fmt.Sprintf("%.3f GiB-months (₹2 per GiB-month)", s.GibMonths)},
+		out.Field{Name: "Downloads", Value: human(s.EgressBytes) + " billed as egress (₹1.50 per GiB)"},
+		out.Field{Name: "Uploads", Value: human(s.IngressBytes) + " (free)"},
+		out.Field{Name: "Requests", Value: strconv.FormatInt(s.Requests, 10) + " (free)"})
 	return nil
 }
 

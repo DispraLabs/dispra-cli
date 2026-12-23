@@ -56,9 +56,9 @@ func (a *App) serviceDelete(s service) error {
 	}
 	note := ""
 	if _, err := os.Stat("dcloud.yaml"); err == nil {
-		note = "\nIf dcloud.yaml still has it, the next dcloud deploy creates it again."
+		note = "\nIf dcloud.yaml still has it, the next `dcloud deploy` creates it again."
 	}
-	return a.result(res, "Deleted %s. Restore it%s with: dcloud service restore %s%s", s.Name, until, s.Svc, note)
+	return a.result(res, "Deleted %s.\n> Restore it%s: dcloud service restore %s%s", s.Name, until, s.Svc, note)
 }
 
 // serviceRestore takes the id only: a deleted service is in no list to find its name in.
@@ -70,5 +70,5 @@ func (a *App) serviceRestore(svc string) error {
 	if err := a.do("POST", "/services/"+esc(svc)+"/undelete", nil, &res); err != nil {
 		return err
 	}
-	return a.result(res, "Restored %s. It is stopped: start it with dcloud deploy <service>.", svc)
+	return a.result(res, "Restored %s. It is stopped.\n> Start it: dcloud deploy <service>", svc)
 }

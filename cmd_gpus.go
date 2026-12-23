@@ -47,7 +47,7 @@ func cmdGPUs(env Env, args []string) int {
 					stock = "no (deploys wait)"
 				}
 				rows = append(rows, []string{r, g.GPUType, firstNonEmpty(g.Name, strings.ToUpper(g.GPUType)), fmt.Sprintf("%d GB", g.VRAMMB/1024),
-					fmt.Sprintf("%gc / %d GB", float64(g.LimitCPUMillis)/1000, g.LimitMemoryMB/1024), stock, dash(gpuRates[g.GPUType])})
+					fmt.Sprintf("%s / %d GB", vcpu(g.LimitCPUMillis), g.LimitMemoryMB/1024), stock, dash(gpuRates[g.GPUType])})
 			}
 		}
 		if a.JSON {
@@ -59,7 +59,7 @@ func cmdGPUs(env Env, args []string) int {
 			return nil
 		}
 		a.table([]string{"REGION", "GPU", "NAME", "VRAM", "MOST CPU / MEMORY", "IN STOCK", "PRICE"}, rows)
-		a.say("Give a service one with: dcloud scale <service> --gpu %s (always on; a new GPU machine takes about 10 minutes).", rows[0][1])
+		a.say("A GPU service is always on, and a new GPU machine takes about 10 minutes.\n> Give a service one: dcloud scale <service> --gpu %s", rows[0][1])
 		return nil
 	})
 }

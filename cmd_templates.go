@@ -209,9 +209,9 @@ func templatesFlags(fs *flag.FlagSet) func(Env, []string) int {
 			}
 			a.table([]string{"TEMPLATE", "TITLE", "IMPORTS", "TAGS", "SUMMARY"}, rows)
 			if res.NextCursor != "" {
-				a.say("More: dcloud templates --cursor %s", res.NextCursor)
+				a.say("> More: dcloud templates --cursor %s", res.NextCursor)
 			}
-			a.say("Read one: dcloud template <slug>. Import it: dcloud import <slug>")
+			a.say("> Read one: dcloud template <slug>\n> Import it: dcloud import <slug>")
 			return nil
 		})
 	}
@@ -288,7 +288,7 @@ func templateFlags(fs *flag.FlagSet) func(Env, []string) int {
 					rows = append(rows, []string{d.Path, d.Title})
 				}
 				a.table([]string{"PATH", "TITLE"}, rows)
-				a.say("Read one: dcloud template %s --docs <path>", slug)
+				a.say("> Read one: dcloud template %s --docs <path>", slug)
 				return nil
 			}
 			var raw json.RawMessage
@@ -317,20 +317,13 @@ func docPath(p string) string {
 }
 
 func (a *App) showListing(l listingDetail) {
-	w := a.stdout()
-	fmt.Fprintf(w, "%s (%s)\n", firstNonEmpty(l.Title, l.Slug), l.Slug)
-	if l.Summary != "" {
-		fmt.Fprintln(w, l.Summary)
-	}
-	by := firstNonEmpty(l.Creator.Name, l.Creator.Username)
-	if by != "" {
-		by = "by " + by + ", "
-	}
-	fmt.Fprintf(w, "%sversion %d, %d imports, updated %s\n", by, l.Version, l.Imports, dash(l.UpdatedAt))
-	if len(l.Tags) > 0 {
-		fmt.Fprintf(w, "tags: %s\n", strings.Join(l.Tags, ", "))
-	}
-	fmt.Fprintln(w, "\nWhat it creates:")
+	w, look := a.stdout(), a.P.OutLook
+	head := func(s string) { fmt.Fprintf(w, "\n%s\n", look.Bold(s)) }
+	fields := []out.Field{{Name: "Template", Value: l.Slug}, {Name: "By", Value: firstNonEmpty(l.Creator.Name, l.Creator.Username)}, {Name: "Version", Value: fmt.Sprint(l.Version)},
+		{Name: "Imports", Value: fmt.Sprint(l.Imports)}, {Name: "Updated", Value: when(l.UpdatedAt)}, {Name: "Tags", Value: strings.Join(l.Tags, ", ")}}
+	fmt.Fprint(w, look.Card(firstNonEmpty(l.Title, l.Slug), append([]out.Field{{Name: "About", Value: l.Summary}}, fields...)))
+	head("What it creates")
+	rows := []out.Field{}
 	for _, s := range l.Creates.Services {
 		extra := []string{}
 		if s.Group != "" {
@@ -343,31 +336,33 @@ func (a *App) showListing(l listingDetail) {
 			}
 			extra = append(extra, "port "+strings.Join(ps, ", "))
 		}
-		line := "  service " + s.Name
+		line := s.Name
 		if len(extra) > 0 {
 			line += " (" + strings.Join(extra, "; ") + ")"
 		}
-		fmt.Fprintln(w, line)
+		rows = append(rows, out.Field{Name: "  service", Value: line})
 	}
 	for _, v := range l.Creates.Volumes {
-		fmt.Fprintf(w, "  volume %s (%s, created empty)\n", v.Name, gib(v.Size))
+		rows = append(rows, out.Field{Name: "  volume", Value: fmt.Sprintf("%s (%s, created empty)", v.Name, human(v.Size))})
 	}
 	for _, g := range l.Creates.Groups {
-		fmt.Fprintf(w, "  group %s\n", g)
+		rows = append(rows, out.Field{Name: "  group", Value: g})
 	}
+	fmt.Fprint(w, look.Card("", rows))
 	if len(l.Creates.VariablesToSet) > 0 {
-		fmt.Fprintln(w, "\nVariables you'll need to set:")
+		head("Variables you'll need to set")
 		for _, v := range l.Creates.VariablesToSet {
-			fmt.Fprintf(w, "  %s\n", v)
+			fmt.Fprintf(w, "  %s\n", out.Clean(v.String()))
 		}
-	}
-	if len(l.Docs) > 0 {
-		fmt.Fprintf(w, "\nDocs (%d): dcloud template %s --docs\n", len(l.Docs), l.Slug)
 	}
 	if d := strings.TrimSpace(l.DescriptionMD); d != "" {
 		fmt.Fprintf(w, "\n%s\n", d)
 	}
-	a.say("\nImport it into an environment: dcloud import %s", l.Slug)
+	fmt.Fprintln(w)
+	if len(l.Docs) > 0 {
+		a.say("> Its docs (%d): dcloud template %s --docs", len(l.Docs), l.Slug)
+	}
+	a.say("> Import it into an environment: dcloud import %s", l.Slug)
 }
 
 // importFlags: dcloud import <slug> previews the import into the environment, asks, imports, and with --wait follows every deployment.
@@ -428,20 +423,20 @@ func (a *App) importTemplate(slug string, wait bool) error {
 		names[s.Svc] = s.Name
 	}
 	if !a.JSON {
-		a.say("Imported %s into %s (%s).", firstNonEmpty(r.Template.Title, title), a.envNm, r.Import)
+		a.done("Imported %s into %s (%s).", firstNonEmpty(r.Template.Title, title), a.envNm, r.Import)
 		for _, d := range r.Deployments {
 			a.say("  %s: deploying (%s)", firstNonEmpty(names[d.Svc], d.Svc), d.Dep)
 		}
 		for _, x := range r.Warnings {
-			a.say("warning: %s", x.Message)
+			a.P.Warn(x.Message)
 		}
 		if len(r.NeedsValues) > 0 {
 			a.say("Set these variables, then redeploy the service:")
 			for _, v := range r.NeedsValues {
 				if v.Owner == "project" {
-					a.say("  dcloud vars set %s=...", v.Name)
+					a.say("> dcloud vars set %s=...", v.Name)
 				} else {
-					a.say("  dcloud vars set %s=... --service %s", v.Name, v.Owner)
+					a.say("> dcloud vars set %s=... --service %s", v.Name, v.Owner)
 				}
 			}
 		}
@@ -452,7 +447,7 @@ func (a *App) importTemplate(slug string, wait bool) error {
 			res["environment"] = a.env
 			a.P.Result(res)
 		} else if len(r.Deployments) > 0 {
-			a.say("Follow them: dcloud status, or dcloud logs <service> --build <dep_...>")
+			a.say("> See how they do: dcloud status\n> Read a build: dcloud logs <service> --build <dep_...>")
 		}
 		return nil
 	}
@@ -469,9 +464,6 @@ func (a *App) importTemplate(slug string, wait bool) error {
 	if failed {
 		return fail(1)
 	}
-	if !a.JSON {
-		a.say("Every imported service is live.")
-	}
 	return nil
 }
 
@@ -479,7 +471,9 @@ func (a *App) importTemplate(slug string, wait bool) error {
 func (a *App) waitDeployments(refs []depRef, names map[string]string) ([]map[string]any, bool, error) {
 	states := make([]map[string]any, len(refs))
 	last := make([]string, len(refs))
-	done := 0
+	done, start := 0, time.Now()
+	var sp *out.Spinner
+	defer func() { sp.Stop() }()
 	for done < len(refs) {
 		for i, d := range refs {
 			if states[i] != nil {
@@ -491,8 +485,9 @@ func (a *App) waitDeployments(refs []depRef, names map[string]string) ([]map[str
 			}
 			name := firstNonEmpty(names[d.Svc], d.Svc)
 			if dep.State != last[i] {
-				a.say("%s %s: %s", name, d.Dep, dep.State)
-				last[i] = dep.State
+				sp.Stop()
+				a.deploymentState(name, d.Dep, dep.State, time.Since(start))
+				sp, last[i] = a.spin("Waiting for %s", count(int64(len(refs)-done), "deployment", "deployments")), dep.State
 			}
 			if finalStates[dep.State] {
 				states[i] = map[string]any{"service": name, "svc": d.Svc, "dep": d.Dep, "state": dep.State, "error_code": dep.ErrorCode}
@@ -508,20 +503,19 @@ func (a *App) waitDeployments(refs []depRef, names map[string]string) ([]map[str
 		case <-time.After(2 * time.Second):
 		}
 	}
+	sp.Stop()
 	failed := false
-	for _, s := range states {
+	for i, s := range states {
 		if s["state"] != "live" {
 			failed = true
-			if !a.JSON {
-				a.P.Info("%s ended %s %s. Read its build log: dcloud logs %s --build %s", s["service"], s["state"], s["error_code"], s["service"], s["dep"])
-			}
 		}
+		a.deploymentEnded(str(s["service"]), refs[i].Svc, str(s["dep"]), str(s["state"]), str(s["error_code"]), time.Since(start))
 	}
 	return states, failed, nil
 }
 
 func (a *App) showImportPlan(p importPlan) {
-	w := a.stdout()
+	w := a.P.PlanWriter()
 	fmt.Fprintf(w, "Importing %s (version %d) into %s:\n", firstNonEmpty(p.Template.Title, p.Template.Slug), p.Template.Version, a.envNm)
 	for _, kind := range []struct {
 		name string
@@ -598,7 +592,7 @@ func cmdImports(env Env, args []string) int {
 			return nil
 		}
 		if len(res.Imports) == 0 {
-			a.say("Nothing was imported into %s yet. Find a template with: dcloud templates", a.envNm)
+			a.say("Nothing was imported into %s yet.\n> Find a template: dcloud templates", a.envNm)
 			return nil
 		}
 		rows := [][]string{}
@@ -607,7 +601,7 @@ func cmdImports(env Env, args []string) int {
 			for _, s := range x.Services {
 				svcs = append(svcs, s.Name)
 			}
-			rows = append(rows, []string{dash(x.Template.Slug), fmt.Sprint(x.Version), dash(strings.Join(svcs, ", ")), dash(x.CreatedAt), x.Import})
+			rows = append(rows, []string{dash(x.Template.Slug), fmt.Sprint(x.Version), dash(strings.Join(svcs, ", ")), dash(when(x.CreatedAt)), x.Import})
 		}
 		a.table([]string{"TEMPLATE", "VERSION", "SERVICES", "IMPORTED", "ID"}, rows)
 		return nil

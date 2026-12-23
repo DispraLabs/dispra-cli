@@ -74,7 +74,7 @@ func cmdDomains(env Env, args []string) int {
 			return nil
 		}
 		if len(list) == 0 {
-			a.say("No endpoints or domains yet. Add a domain with: dcloud domain add <service> <domain>")
+			a.say("No endpoints or domains yet.\n> Add a public address: dcloud endpoint add <service> public_http\n> Add your own domain: dcloud domain add <service> <domain>")
 			return nil
 		}
 		rows := [][]string{}
@@ -160,7 +160,8 @@ func cmdDomain(env Env, args []string, label string, force bool) int {
 			if err := a.do("POST", "/services/"+esc(svc.Svc)+"/domains", body, &d); err != nil {
 				return err
 			}
-			a.showDomain(d, fmt.Sprintf("Added %s to %s. Create these DNS records, then run dcloud domain verify %s:", d.Domain, svc.Name, d.Domain))
+			a.showDomain(d, fmt.Sprintf("Added %s to %s. Create these DNS records at your provider:", d.Domain, svc.Name), true)
+			a.say("> Then check them: dcloud domain verify %s", d.Domain)
 			return nil
 		}
 		host := hostname(args[1])
@@ -196,7 +197,7 @@ func cmdDomain(env Env, args []string, label string, force bool) int {
 			if a.JSON {
 				a.P.Result(map[string]any{"status": "removed", "dom": dom, "domain": host, "service": svc.Name})
 			} else {
-				a.say("Removed %s from %s. Delete its DNS records at your provider.", host, svc.Name)
+				a.done("Removed %s from %s. Delete its DNS records at your provider.", host, svc.Name)
 			}
 			return nil
 		}
@@ -204,7 +205,7 @@ func cmdDomain(env Env, args []string, label string, force bool) int {
 		if err := a.do("POST", "/domains/"+esc(dom)+"/verify", nil, &d); err != nil {
 			return err
 		}
-		a.showDomain(d, fmt.Sprintf("%s: %s %s", d.Domain, d.Status, d.Message))
+		a.showDomain(d, fmt.Sprintf("%s: %s %s", d.Domain, strings.ReplaceAll(d.Status, "_", " "), d.Message), d.Status == "verified" || d.Status == "live" || d.Status == "active")
 		return nil
 	})
 }
@@ -228,20 +229,24 @@ func (a *App) renameEndpoint(svcName, from, to string) error {
 			if a.JSON {
 				a.P.Result(map[string]any{"status": "renamed", "service": svc.Name, "endpoint": out.ID, "label": out.Label})
 			} else {
-				a.say("Renamed %s's %s to %s. Variables now use {{ %s.$URL.%s }}.", svc.Name, from, out.Label, svc.Name, out.Label)
+				a.done("Renamed %s's %s to %s. Variables now use {{ %s.$URL.%s }}.", svc.Name, from, out.Label, svc.Name, out.Label)
 			}
 			return nil
 		}
 	}
-	return a.refuse("endpoint_not_found", fmt.Sprintf("%s has no address named %s. See dcloud domains %s.", svc.Name, from, svc.Name))
+	return a.refuse("endpoint_not_found", fmt.Sprintf("%s has no address named %s. See `dcloud domains %s`.", svc.Name, from, svc.Name))
 }
 
-func (a *App) showDomain(d customDomain, title string) {
+func (a *App) showDomain(d customDomain, title string, good bool) {
 	if a.JSON {
 		a.P.Result(d)
 		return
 	}
-	a.say("%s", strings.TrimSpace(title))
+	if title = strings.TrimSpace(title); good {
+		a.done("%s", title)
+	} else {
+		a.say("%s", title)
+	}
 	rows := [][]string{}
 	for _, r := range d.Records {
 		check := "-"

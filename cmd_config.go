@@ -74,7 +74,7 @@ func configFlags(mode string) func(*flag.FlagSet) func(Env, []string) int {
 					if a.JSON {
 						a.P.Result(p)
 					} else {
-						a.say("Plan of %s for %s:", path, a.envNm)
+						a.P.Title("Plan of " + path + " for " + a.envNm)
 						a.showPlan(p)
 					}
 					return nil
@@ -122,7 +122,7 @@ func configValidate(env Env, file string) int {
 	if env.JSON {
 		env.P.Result(map[string]any{"status": "ok", "file": path})
 	} else {
-		env.P.Info("%s reads well. The server checks the rest: dcloud plan.", path)
+		env.P.Done("%s reads well.\n> The server checks the rest: dcloud plan", path)
 	}
 	return 0
 }
@@ -154,7 +154,7 @@ func configExport(env Env, file string) int {
 		if err := os.WriteFile(file, y, 0o644); err != nil {
 			return a.refuse("write_failed", err.Error())
 		}
-		a.say("Wrote %s / %s to %s.", a.projectName(), a.envNm, file)
+		a.done("Wrote %s / %s to %s.", a.projectName(), a.envNm, file)
 		return nil
 	})
 }
@@ -201,13 +201,13 @@ func (a *App) apply(cfg json.RawMessage, p configPlan, prune, deploy bool) error
 	}
 	if !a.Yes && a.JSON { // one object: the refusal carries the plan to review
 		return fail(a.P.Refuse(out.Refusal{Status: "action_required", Code: "confirmation_required", Action: "confirm",
-			Message: fmt.Sprintf("Applying makes %d changes to %s. Review the plan and run again with --yes.", len(p.Changes), a.envNm),
+			Message: fmt.Sprintf("Applying makes %s to %s. Review the plan and run again with --yes.", count(int64(len(p.Changes)), "change", "changes"), a.envNm),
 			Extra:   map[string]any{"plan": p}}))
 	}
 	if !a.JSON {
 		a.showPlan(p)
 	}
-	if err := a.confirm(fmt.Sprintf("Apply %d changes to %s?", len(p.Changes), a.envNm)); err != nil {
+	if err := a.confirm(fmt.Sprintf("Apply %s to %s?", count(int64(len(p.Changes)), "change", "changes"), a.envNm)); err != nil {
 		return err
 	}
 	res, err := a.applyPlan(cfg, p, prune, deploy)
@@ -218,31 +218,36 @@ func (a *App) apply(cfg json.RawMessage, p configPlan, prune, deploy bool) error
 		a.P.Result(map[string]any{"status": "ok", "plan_hash": res.Hash, "applied": res.Applied, "deployments": res.Deployments, "unmanaged": res.Unmanaged, "warnings": res.Warnings})
 		return nil
 	}
-	a.say("Applied %d changes to %s.", len(res.Applied), a.envNm)
+	a.done("Applied %s to %s.", count(int64(len(res.Applied)), "change", "changes"), a.envNm)
 	for _, d := range res.Deployments {
 		if d.Error != "" {
-			a.say("  %s: %s", d.Service, d.Error)
+			a.P.Warn(d.Service + ": " + d.Error)
 		} else {
-			a.say("  %s: deploying (%s). Follow it: dcloud logs %s --build %s", d.Service, d.Dep, d.Service, d.Dep)
+			a.deploying(d.Service, d.Dep, false)
 		}
 	}
 	return nil
 }
 
 func (a *App) showPlan(p configPlan) {
-	w := a.stdout()
+	w := a.P.PlanWriter()
 	if len(p.Changes) == 0 {
 		fmt.Fprintln(w, "No changes: the environment matches the file.")
 	}
+	n := map[string]int{}
 	for _, c := range p.Changes {
 		sign := map[string]string{"create": "+", "add": "+", "attach": "+", "delete": "-"}[c.Action]
 		if sign == "" {
 			sign = "~"
 		}
+		n[sign]++
 		fmt.Fprintf(w, "%s %s %s %s\n", sign, c.Action, c.Kind, c.Target)
 		for _, f := range c.Fields {
 			fmt.Fprintf(w, "    %s: %s -> %s\n", f.Field, planValue(f.From), planValue(f.To))
 		}
+	}
+	if len(p.Changes) > 0 {
+		fmt.Fprintf(w, "%d to add, %d to change, %d to delete.\n", n["+"], n["~"], n["-"])
 	}
 	if len(p.Unmanaged) > 0 {
 		fmt.Fprintf(w, "Not in the file, left as is (--prune deletes them): %s\n", strings.Join(p.Unmanaged, ", "))

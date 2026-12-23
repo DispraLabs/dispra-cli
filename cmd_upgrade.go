@@ -73,9 +73,9 @@ func cmdUpgrade(env Env, args []string, checkOnly bool) int {
 		if env.JSON {
 			env.P.Result(map[string]any{"current": version, "latest": latest, "update_available": newer})
 		} else if newer {
-			env.P.Info("dcloud %s is available (you have %s): run dcloud upgrade", latest, version)
+			env.P.Note("dcloud %s is available (you have %s).\n> Install it: dcloud upgrade", latest, version)
 		} else {
-			env.P.Info("dcloud %s is the latest", version)
+			env.P.Done("dcloud %s is the latest.", version)
 		}
 		return 0
 	}
@@ -83,7 +83,7 @@ func cmdUpgrade(env Env, args []string, checkOnly bool) int {
 		if env.JSON {
 			env.P.Result(map[string]any{"status": "unchanged", "version": version})
 		} else {
-			env.P.Info("dcloud %s is already installed", version)
+			env.P.Done("dcloud %s is already installed.", version)
 		}
 		return 0
 	}
@@ -102,10 +102,9 @@ func cmdUpgrade(env Env, args []string, checkOnly bool) int {
 		return env.P.Refuse(out.Refusal{Status: "action_required", Code: "homebrew_install", Message: "this dcloud was installed with Homebrew (" + exe + "), so Homebrew upgrades it", Action: action,
 			Extra: map[string]any{"current": version, "target": target}})
 	}
-	if !env.JSON {
-		env.P.Info("downloading dcloud %s for %s/%s...", target, runtime.GOOS, runtime.GOARCH)
-	}
+	sp := env.P.Spin("Downloading dcloud " + target)
 	bin, err := fetchRelease(ctx, target)
+	sp.Stop()
 	if err != nil {
 		return env.P.Refuse(out.Refusal{Status: "refused", Code: "upgrade_failed", Message: "could not download dcloud " + target + ": " + err.Error()})
 	}
@@ -120,7 +119,7 @@ func cmdUpgrade(env Env, args []string, checkOnly bool) int {
 	if env.JSON {
 		env.P.Result(map[string]any{"status": "upgraded", "from": version, "to": target, "path": exe})
 	} else {
-		env.P.Info("dcloud %s installed at %s (was %s)", target, exe, version)
+		env.P.Done("Upgraded dcloud from %s to %s (%s).", version, target, exe)
 	}
 	return 0
 }
@@ -352,7 +351,7 @@ func updateNotice(env Env, cmdName string, w io.Writer) func() {
 	}
 	u := loadUpdateCheck()
 	if newerThan(u.Latest, version) {
-		fmt.Fprintf(w, "dcloud %s is available (you have %s): run dcloud upgrade\n", u.Latest, version)
+		fmt.Fprintln(w, env.P.ErrLook.Dim(fmt.Sprintf("dcloud %s is available (you have %s): run dcloud upgrade", u.Latest, version)))
 	}
 	if time.Since(u.CheckedAt) < 24*time.Hour {
 		return func() {}

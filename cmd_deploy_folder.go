@@ -67,10 +67,13 @@ func (a *App) folderDeploy(svc service, flagPath, file string) (string, error) {
 	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
 		return "", err
 	}
+	sp := a.spin("Uploading %s", human(size))
+	defer sp.Stop()
 	if err := putArchive(a, up.Method, up.UploadURL, up.Headers, tmp, size); err != nil {
 		return "", err
 	}
-	a.say("%s: uploaded.", svc.Name)
+	sp.Stop()
+	a.done("%s: uploaded.", svc.Name)
 	return up.UploadRef, nil
 }
 
@@ -135,14 +138,4 @@ func putArchive(a *App, method, url string, headers map[string]string, body io.R
 		return a.refuse("upload_failed", fmt.Sprintf("The folder could not be uploaded (the store answered %d). Try again.", res.StatusCode))
 	}
 	return nil
-}
-
-func human(n int64) string {
-	switch {
-	case n >= 1<<20:
-		return fmt.Sprintf("%.1f MiB", float64(n)/(1<<20))
-	case n >= 1<<10:
-		return fmt.Sprintf("%.1f KiB", float64(n)/(1<<10))
-	}
-	return fmt.Sprintf("%d B", n)
 }

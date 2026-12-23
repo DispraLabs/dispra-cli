@@ -125,7 +125,7 @@ func (a *App) logPage(svc string, limit int, cursor, search string, paged bool) 
 		a.printLine(l.TS.UTC().Format(time.RFC3339Nano), l.Level, l.Tags["replica"], l.Message)
 	}
 	if paged && p.NextCursor != "" {
-		a.say("next_cursor: %s (older lines: --cursor %s)", p.NextCursor, p.NextCursor)
+		a.say("> Older lines, the same command with: --cursor %s", p.NextCursor)
 	}
 	return nil
 }
@@ -144,7 +144,7 @@ func (a *App) buildLogs(svc service, dep string) error {
 		}
 		dep = out.Deployments[0].Dep
 	}
-	a.say("Build log of %s:", dep)
+	a.say("Build log of %s", dep)
 	state := ""
 	err := a.cl.Stream(a.ctx, "/deployments/"+esc(dep)+"/logs/stream?kind=build", func(e cloud.Event) error {
 		if e.Name == "end" {
@@ -166,7 +166,11 @@ func (a *App) buildLogs(svc service, dep string) error {
 	if a.JSON {
 		a.P.Result(map[string]any{"event": "end", "dep": dep, "state": state})
 	} else {
-		a.say("%s: %s", dep, state)
+		if state == "live" {
+			a.done("%s: %s", dep, state)
+		} else {
+			a.P.Fail("%s: %s", dep, strings.ReplaceAll(state, "_", " "))
+		}
 	}
 	if state != "live" {
 		return fail(1)
@@ -210,15 +214,23 @@ func (a *App) logEvent(e cloud.Event) error {
 }
 
 func (a *App) printLine(at, level, replica, msg string) {
+	l := a.P.OutLook
 	if t, err := time.Parse(time.RFC3339Nano, at); err == nil {
 		at = t.Local().Format("2006-01-02 15:04:05")
 	}
 	prefix := ""
 	if replica != "" {
-		prefix = "[" + replica + "] "
+		prefix = l.Dim("["+replica+"]") + " "
 	}
 	if level != "" && level != "info" {
-		prefix += strings.ToUpper(level) + " "
+		paint := l.Dim
+		switch strings.ToLower(level) {
+		case "error", "fatal", "critical", "panic":
+			paint = l.Red
+		case "warn", "warning":
+			paint = l.Yellow
+		}
+		prefix += paint(strings.ToUpper(level)) + " "
 	}
-	fmt.Fprintf(a.stdout(), "%s %s%s\n", at, prefix, msg)
+	fmt.Fprintf(a.stdout(), "%s %s%s\n", l.Dim(at), prefix, msg)
 }
