@@ -207,7 +207,7 @@ Variables, domains and dcloud.yaml:
 - Templates: ` + "`dcloud templates <words> --json`" + ` searches the Marketplace, ` + "`dcloud template <slug> --json`" + ` reads one, and
   ` + "`dcloud import <slug> --json`" + ` answers the import plan (exit 2): show it to the person, add ` + "`--yes`" + ` once they approve.
 
-Safety: never run destructive commands on production without the person's say-so: ` + "`rollback`" + `, ` + "`stop`" + `, ` + "`scale`" + ` down,
+Safety: never run destructive commands on production without the person's say-so: ` + "`delete`" + `, ` + "`project delete`" + `, ` + "`rollback`" + `, ` + "`stop`" + `, ` + "`scale`" + ` down,
 ` + "`vars unset`" + `, ` + "`domain remove`" + `, ` + "`apply --prune`" + `, or deleting anything (` + "`dcloud api DELETE ...`" + `).
 
 Docs: https://docs.dispralabs.com (guides, the CLI, and the developer API). For agents: https://docs.dispralabs.com/llms.txt lists
