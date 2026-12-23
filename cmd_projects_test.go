@@ -103,14 +103,44 @@ func TestProjects(t *testing.T) {
 		t.Fatalf("body %v", b)
 	}
 
-	// a project key neither lists nor creates; a refusal of the preview deletes nothing
-	for _, args := range [][]string{{"projects"}, {"project", "create", "X"}, {"--yes", "project", "delete", "Lab"}} {
-		if code, _, _ := f.dcloud(t, args...); code == 0 {
-			t.Fatalf("%v with a key", args)
-		}
-	}
+	// a refusal of the preview deletes nothing
 	f.on("GET "+one+"/delete-preview", func(*http.Request) (int, any) { return 403, apiErr{"FORBIDDEN", "Only some environments."} })
 	if code, _, _ := p.dcloud(true, "", "--yes", "project", "delete", "prj_2"); code == 0 || len(f.called("DELETE ")) != 1 {
 		t.Fatalf("refused preview: %d", code)
+	}
+}
+
+// A key of the whole workspace works with projects as a sign-in does; one limited to a project sees that one and creates none.
+func TestProjectsWithAKey(t *testing.T) {
+	f := newFakeAPI(t)
+	me := map[string]any{"tok": "tok_1", "org": "w9", "prj": "", "env": ""}
+	f.on("GET /v1/cloud/me", func(*http.Request) (int, any) { return 200, me })
+	f.on("GET /v1/cloud/orgs/w9/projects", map[string]any{"projects": []any{map[string]any{"prj": "prj_1", "name": "Shop"}, map[string]any{"prj": "prj_2", "name": "Lab"}}})
+	f.on("GET /v1/cloud/projects/prj_1", map[string]any{"prj": "prj_1", "name": "Shop"})
+	f.on("GET /v1/cloud/projects/prj_2", map[string]any{"prj": "prj_2", "name": "Lab"})
+	f.on("POST /v1/cloud/projects", map[string]any{"prj": "prj_7", "status": "created"})
+
+	if code, o, e := f.dcloud(t, "projects"); code != 0 || !strings.Contains(o, "Lab") || !strings.Contains(o, "Shop") {
+		t.Fatalf("projects: %d %s %s", code, o, e)
+	}
+	if code, o, e := f.dcloud(t, "project", "create", "X"); code != 0 || !strings.Contains(o+e, "prj_7") {
+		t.Fatalf("create: %d %s %s", code, o, e)
+	}
+	if b := f.body(t, "POST /v1/cloud/projects", 0); b["org"] != "w9" || b["name"] != "X" {
+		t.Fatalf("body %v", b)
+	}
+	if code, _, e := f.dcloud(t, "project", "show", "lab"); code != 0 {
+		t.Fatalf("show by name: %d %s", code, e)
+	}
+	if code, o, e := f.dcloud(t, "--json", "open"); code != 0 || !strings.Contains(o, "/w/w9/prj_1/") {
+		t.Fatalf("open: %d %s %s", code, o, e)
+	}
+
+	me["prj"] = "prj_1"
+	if code, o, e := f.dcloud(t, "projects"); code != 0 || strings.Contains(o, "Lab") || !strings.Contains(o, "Shop") {
+		t.Fatalf("one project: %d %s %s", code, o, e)
+	}
+	if code, o, _ := f.dcloud(t, "--json", "project", "create", "Y"); code == 0 || !strings.Contains(strings.ToLower(o), "key_limited_to_project") || len(f.called("POST /v1/cloud/projects")) != 1 {
+		t.Fatalf("create with one project's key: %d %s", code, o)
 	}
 }

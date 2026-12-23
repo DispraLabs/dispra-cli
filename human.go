@@ -69,7 +69,7 @@ func count(n int64, one, many string) string {
 	return strconv.FormatInt(n, 10) + " " + many
 }
 
-// dashboardURL is a page of the project on the dashboard; "" with a project key, which doesn't know its workspace.
+// dashboardURL is a page of the project on the dashboard; "" with a developer key whose workspace nothing has asked for.
 func (a *App) dashboardURL(parts ...string) string {
 	if a.org == "" {
 		return ""

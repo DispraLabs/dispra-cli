@@ -70,7 +70,7 @@ Start from a template on the [Marketplace](https://dispralabs.com/cloud/template
     dcloud import <slug> --wait        # shows the preview, asks, imports, and follows every deployment
     dcloud imports                     # the environment's past imports
 
-In CI, set `DCLOUD_TOKEN` to a project's developer key instead of signing in. The committed `dcloud.yaml` says the rest.
+In CI, set `DCLOUD_TOKEN` to a developer key instead of signing in. The committed `dcloud.yaml` says the rest.
 
 ## What it prints
 
@@ -115,7 +115,7 @@ From a terminal: `claude plugin marketplace add DispraLabs/dispra-cli && claude 
 
 ## Environment
 
-- `DCLOUD_TOKEN` - a project's developer key, used instead of the sign-in (CI).
+- `DCLOUD_TOKEN` - a developer key, used instead of the sign-in (CI).
 - `DCLOUD_API_URL` (or `DISPRA_API_URL`) - API base, default `https://api.dispralabs.com`. Must be `https` unless the host is
   `localhost`, `127.0.0.1` or `::1`.
 - `DCLOUD_APP_URL` - the dashboard, default `https://cloud.dispralabs.com`. Links to connect GitHub are opened only on this address.

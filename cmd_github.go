@@ -56,7 +56,7 @@ func githubFlags(fs *flag.FlagSet) func(Env, []string) int {
 		}
 		defer a.close()
 		if a.key {
-			return exit(a.refuse("sign_in_required", "A project key can't reach the workspace's GitHub connection. Run `dcloud login` on your computer (without DCLOUD_TOKEN), or use the dashboard: "+a.appURL()))
+			return exit(a.refuse("sign_in_required", "A developer key can't reach the workspace's GitHub connection. Run `dcloud login` on your computer (without DCLOUD_TOKEN), or use the dashboard: "+a.appURL()))
 		}
 		if !connect {
 			return exit(a.githubRepos())
@@ -236,7 +236,7 @@ func (a *App) connectGitHub(repo string, browser bool, agentWait time.Duration, 
 
 // connectMissing connects the repositories a plan leaves out, then plans again (their services are in the new plan). A person at a terminal is
 // asked for each, and may say no: the plan then stays without them. In agent mode or with --json, plan only lists them (missing_repos), and
-// apply hands back the link of the first one before anything is applied. --yes applies without them, and so does a project key, which can't
+// apply hands back the link of the first one before anything is applied. --yes applies without them, and so does a developer key, which can't
 // connect GitHub.
 func (a *App) connectMissing(cfg json.RawMessage, p configPlan, prune, applying bool) (configPlan, error) {
 	asked := map[string]bool{}

@@ -163,7 +163,7 @@ How to call it:
 - ` + "`confirmation_required`" + ` (exit 2) means the command changes something the person should approve. Add ` + "`--yes`" + ` only after they say so.
 - Not signed in: run ` + "`dcloud login --json`" + `. It exits 2 with an ` + "`action_url`" + ` and a ` + "`user_code`" + `: show both to the person, and once
   they have allowed it, run ` + "`dcloud login --json`" + ` again to finish. In a sandbox or CI, the person sets ` + "`DCLOUD_TOKEN`" + ` to a
-  project developer key instead.
+  developer key instead.
 - ` + "`dcloud help`" + ` lists every command.
 
 Deploy loop:

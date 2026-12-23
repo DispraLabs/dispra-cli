@@ -187,8 +187,6 @@ func (a *App) chooseTarget(dir, environment string) (*chosenTarget, error) {
 		if p, err = a.projectByName(want); err != nil {
 			return nil, err
 		}
-	case a.key:
-		return nil, a.refuse("project_required", "A project key works in one project: pass --project prj_... (Project settings > Developer shows it).")
 	default:
 		if p, err = a.pickProject(filepath.Base(dir)); err != nil {
 			return nil, err

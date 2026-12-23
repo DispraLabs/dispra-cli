@@ -123,7 +123,8 @@ func envFlags(fs *flag.FlagSet) func(Env, []string) int {
 // cmdOpen opens the dashboard on the project, or on a service.
 func cmdOpen(env Env, args []string) int {
 	return withTarget(env, func(a *App) error {
-		org := a.org // a project key doesn't know its workspace: the dashboard's first page then
+		_ = a.workspace() // a key asks for its workspace; when that fails, the dashboard's first page
+		org := a.org
 		base := firstNonEmpty(a.Getenv("DCLOUD_APP_URL"), defaultApp)
 		u := base + "/w/" + esc(org) + "/" + esc(a.prj) + "/" + esc(a.env)
 		if org == "" {

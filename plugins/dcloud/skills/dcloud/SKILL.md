@@ -37,13 +37,12 @@ Check with `dcloud status --json`: it answers the services, or a refusal that sa
 - `login_required` on the person's own machine: run `dcloud login --json`. It exits 2 with an `action_url` and a `user_code`.
   Show both to the person and ask them to open the link and allow the device; once they say they have, run `dcloud login --json`
   again: it finishes the sign-in (it waits up to 90 seconds; `--wait 5m` waits longer). They can also run `dcloud login` themselves.
-- In a sandbox, CI, or the cloud (no browser): the person sets `DCLOUD_TOKEN` to a project developer key, made in the dashboard
-  under Project settings > Developer. Recommend the least access that works (`read` to look, `deploy` to deploy, `full` only for
-  variables, domains and dcloud.yaml) and a key limited to a non-production environment. Never ask them to paste the key into the chat.
+- In a sandbox, CI, or the cloud (no browser): the person sets `DCLOUD_TOKEN` to a developer key, made in the dashboard
+  under Workspace settings > Developer. Recommend the least access that works (`read` to look, `deploy` to deploy, `full` only for
+  variables, domains and dcloud.yaml) and a key limited to one project and a non-production environment. Never ask them to paste the key into the chat.
 - `NO_PROJECT`: `dcloud.yaml` names the project (`project: prj_...`) and `environment:` every command in its folder works in, and
   there is none, or it names no project. Ask the person which to use (`dcloud projects --json` lists them), then
-  `dcloud init --project <name or prj_...> --env <name> --json` writes the file, or adds the two lines to the one there. With a key,
-  give the `prj_...` id. `--project` and `--env` on a command override the file.
+  `dcloud init --project <name or prj_...> --env <name> --json` writes the file, or adds the two lines to the one there. `--project` and `--env` on a command override the file.
 - `dcloud agents` writes these instructions into the repository's `AGENTS.md` (and `CLAUDE.md`), so other agents get them too.
 
 ## 4. The deploy loop
