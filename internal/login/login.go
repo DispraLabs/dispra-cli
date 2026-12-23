@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os/exec"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/DispraLabs/dispra-cli/internal/api"
@@ -69,7 +70,7 @@ func Run(ctx context.Context, p out.Printer, c api.Client, s creds.Store, o Opti
 		if p.JSON {
 			p.Refuse(linkRefusal(pg)) // first line, before any poll; the exit code is ours to decide
 		} else {
-			p.Info("Open this link to sign in:\n  %s\nCode: %s", pg.Link, pg.UserCode)
+			p.Note("Sign in to Dispra Cloud in your browser:\n> Open: %s\n> Check that the page shows this code: %s", pg.Link, pg.UserCode)
 		}
 		if !o.NoBrowser {
 			_ = openBrowser(pg.Link)
@@ -118,6 +119,15 @@ func poll(ctx context.Context, p out.Printer, c api.Client, s creds.Store, o Opt
 	if interval <= 0 {
 		interval = 5 * time.Second
 	}
+	var sp *out.Spinner
+	if !o.Agent {
+		sp = p.Spin("Waiting for you to allow it in the browser")
+	}
+	defer sp.Stop()
+	refuse := func(r out.Refusal) int {
+		sp.Stop()
+		return p.Refuse(r)
+	}
 	for {
 		var t creds.Tokens
 		err := c.Do(ctx, "POST", "/v1/auth/device/token", map[string]string{"device_code": pg.DeviceCode}, &t, "")
@@ -125,33 +135,34 @@ func poll(ctx context.Context, p out.Printer, c api.Client, s creds.Store, o Opt
 		var ae *api.Error
 		switch {
 		case err == nil:
+			sp.Stop()
 			return finish(ctx, p, s, o, pg, t)
 		case errors.As(err, &ae) && ae.Code == "SIGN_IN_DENIED":
 			clearPending(o.Dir)
-			return p.Refuse(out.Refusal{Status: "refused", Code: "access_denied", Message: "Login was denied."})
+			return refuse(out.Refusal{Status: "refused", Code: "access_denied", Message: "Login was denied."})
 		case errors.As(err, &ae) && ae.Code == "DEVICE_CODE_EXPIRED":
 			clearPending(o.Dir)
-			return p.Refuse(loginRequired("The login link expired. Run `dcloud login` again."))
+			return refuse(loginRequired("The login link expired. Run `dcloud login` again."))
 		case errors.As(err, &ae) && ae.Status == 429:
 			if ae.RetryAfter > 0 {
 				wait = ae.RetryAfter
 			}
 		case errors.As(err, &ae) && ae.Code == "AUTHORIZATION_PENDING":
 		default:
-			return p.Refuse(out.Refusal{Status: "refused", Code: "login_poll_failed", Message: err.Error()})
+			return refuse(out.Refusal{Status: "refused", Code: "login_poll_failed", Message: err.Error()})
 		}
 		if !time.Now().Before(deadline) {
 			break
 		}
 		if !sleep(ctx, min(wait, time.Until(deadline)+time.Millisecond)) && ctx.Err() != nil {
-			return p.Refuse(out.Refusal{Status: "refused", Code: "interrupted", Message: "Interrupted."})
+			return refuse(out.Refusal{Status: "refused", Code: "interrupted", Message: "Interrupted."})
 		}
 	}
 	if o.Agent && time.Now().Before(pg.ExpiresAt) { // still pending: hand the same link back
-		return p.Refuse(linkRefusal(pg))
+		return refuse(linkRefusal(pg))
 	}
 	clearPending(o.Dir)
-	return p.Refuse(loginRequired("The login link expired. Run `dcloud login` again."))
+	return refuse(loginRequired("The login link expired. Run `dcloud login` again."))
 }
 
 func finish(ctx context.Context, p out.Printer, s creds.Store, o Options, pg pending, t creds.Tokens) int {
@@ -169,8 +180,29 @@ func finish(ctx context.Context, p out.Printer, s creds.Store, o Options, pg pen
 		return p.Refuse(out.Refusal{Status: "refused", Code: code, Message: err.Error()})
 	}
 	_, rcap := creds.Claims(t.AccessToken)
-	p.Result(map[string]any{"status": "ok", "user": map[string]any{"id": t.User["id"], "email": t.User["email"], "name": t.User["name"]}, "org": map[string]any{"id": t.Workspace["id"], "name": t.Workspace["name"]}, "role_cap": rcap})
+	if p.JSON {
+		p.Result(map[string]any{"status": "ok", "user": map[string]any{"id": t.User["id"], "email": t.User["email"], "name": t.User["name"]}, "org": map[string]any{"id": t.Workspace["id"], "name": t.Workspace["name"]}, "role_cap": rcap})
+		return 0
+	}
+	name, email, org := text(t.User["name"]), text(t.User["email"]), text(t.Workspace["name"])
+	if name == "" {
+		name, email = email, ""
+	}
+	if email != "" {
+		name += " (" + email + ")"
+	}
+	p.Done("Signed in as %s, in %s with %s access.", name, org, title(rcap))
 	return 0
+}
+
+func text(v any) string { s, _ := v.(string); return s }
+
+// title is a role for people: developer is Developer.
+func title(role string) string {
+	if role == "" {
+		return "Viewer"
+	}
+	return strings.ToUpper(role[:1]) + role[1:]
 }
 
 // openBrowser uses the OS opener; the URL is a single argument, never via a shell.

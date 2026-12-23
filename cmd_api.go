@@ -7,7 +7,7 @@ import (
 )
 
 // apiFlags: `dcloud api METHOD PATH [--data JSON]`, the developer API with the CLI's sign-in (any /v1/cloud route the person or the
-// DCLOUD_TOKEN key may call: the same checks apply). It prints the answer's data as JSON. The docs' samples use it for every route
+// DCLOUD_TOKEN key may call: the same checks apply). It prints the answer's data as JSON, on stdout: this is the one command whose output is the API's. The docs' samples use it for every route
 // without a command of its own.
 func apiFlags(fs *flag.FlagSet) func(Env, []string) int {
 	data := fs.String("data", "", "the request body, as JSON")

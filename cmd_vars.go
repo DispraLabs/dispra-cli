@@ -76,7 +76,7 @@ func (a *App) varsList(v varsTarget) error {
 		return nil
 	}
 	if len(out.Variables) == 0 {
-		a.say("%s has no variables.", v.owner)
+		a.say("%s has no variables.\n> Set one: dcloud vars set NAME=value", v.owner)
 		return nil
 	}
 	rows := [][]string{}
@@ -85,7 +85,7 @@ func (a *App) varsList(v varsTarget) error {
 		if r := str(x["ref_name"]); r != "" {
 			kind = "-> " + r
 		}
-		rows = append(rows, []string{str(x["name"]), dash(kind), dash(str(x["scope"])), dash(str(x["updated_at"]))})
+		rows = append(rows, []string{str(x["name"]), dash(kind), dash(str(x["scope"])), dash(when(str(x["updated_at"])))})
 	}
 	a.table([]string{"NAME", "KIND", "SCOPE", "UPDATED"}, rows)
 	return nil
@@ -113,7 +113,7 @@ func (a *App) varsSet(v varsTarget, pairs []string) error {
 	if a.JSON {
 		a.P.Result(map[string]any{"status": "ok", "owner": v.owner, "set": names})
 	} else {
-		a.say("Set %s on %s. Running services see new values after a redeploy.", strings.Join(names, ", "), v.owner)
+		a.done("Set %s on %s. Running services see new values after a redeploy.", strings.Join(names, ", "), v.owner)
 	}
 	return nil
 }
@@ -135,7 +135,7 @@ func (a *App) varsUnset(v varsTarget, names []string) error {
 	if a.JSON {
 		a.P.Result(map[string]any{"status": "ok", "owner": v.owner, "deleted": names})
 	} else {
-		a.say("Deleted %s from %s.", strings.Join(names, ", "), v.owner)
+		a.done("Deleted %s from %s.", strings.Join(names, ", "), v.owner)
 	}
 	return nil
 }
@@ -176,7 +176,7 @@ func (a *App) varsImport(v varsTarget, path string) error {
 	if a.JSON {
 		a.P.Result(map[string]any{"status": "ok", "owner": v.owner, "set": names})
 	} else {
-		a.say("Imported %d variables into %s: %s.", len(names), v.owner, strings.Join(names, ", "))
+		a.done("Imported %d variables into %s: %s.", len(names), v.owner, strings.Join(names, ", "))
 	}
 	return nil
 }
@@ -215,7 +215,7 @@ func (a *App) varsPull(v varsTarget, path string) error {
 	if a.JSON {
 		a.P.Result(map[string]any{"status": "ok", "owner": v.owner, "file": path, "count": len(out.Variables)})
 	} else {
-		a.say("Wrote %d variables of %s to %s.", len(out.Variables), v.owner, path)
+		a.done("Wrote %d variables of %s to %s.", len(out.Variables), v.owner, path)
 	}
 	return nil
 }

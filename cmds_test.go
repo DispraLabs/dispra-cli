@@ -130,7 +130,7 @@ func TestLogsPage(t *testing.T) {
 	if i, j := strings.Index(out, "first"), strings.Index(out, "[r1] ERROR second"); i < 0 || j < i {
 		t.Errorf("lines not oldest first: %q", out)
 	}
-	if !strings.Contains(errOut, "next_cursor: c2") {
+	if !strings.Contains(errOut, "--cursor c2") {
 		t.Errorf("no next_cursor: %q", errOut)
 	}
 	calls := f.called("GET /v1/cloud/projects/prj_1/logs")
@@ -488,7 +488,7 @@ func TestScaleAutoscale(t *testing.T) {
 	f.on("PATCH /v1/cloud/services/svc_1/settings", map[string]any{"generation": 8, "apply": "applied_now"})
 	// no flag: what is in force
 	code, out, errOut := f.dcloud(t, "scale", "api")
-	if code != 0 || !strings.Contains(out+errOut, "Memory autoscaling: on, 256 MB to 1024 MB") || !strings.Contains(out+errOut, "Scale up at 85%") || !strings.Contains(out+errOut, "Scale down at 50%") {
+	if code != 0 || !strings.Contains(out+errOut, "on, 256 MiB to 1 GiB of memory") || !strings.Contains(out+errOut, "at 85%, when the busiest") || !strings.Contains(out+errOut, "at 50%, when every") {
 		t.Fatalf("show: %d %q %q", code, out, errOut)
 	}
 	if len(f.called("PATCH")) != 0 {
@@ -524,7 +524,7 @@ func TestScaleOnDemand(t *testing.T) {
 		"scale_mode": "on_demand", "scale_min": 0, "scale_max": 5, "scale_concurrency": 80, "scale_sleep_after_s": 60, "request_timeout_s": 300})
 	f.on("PATCH /v1/cloud/services/svc_1/settings", map[string]any{"generation": 8, "apply": "applied_now"})
 	code, out, errOut := f.dcloud(t, "scale", "api")
-	if code != 0 || !strings.Contains(out+errOut, "on demand") || !strings.Contains(out+errOut, "0 to 5 replicas") || !strings.Contains(out+errOut, "Sleeps after 60s") {
+	if code != 0 || !strings.Contains(out+errOut, "on demand") || !strings.Contains(out+errOut, "0 to 5 replicas") || !strings.Contains(out+errOut, "after 60s with no requests") {
 		t.Fatalf("show: %d %q %q", code, out, errOut)
 	}
 	for _, bad := range [][]string{{"--mode", "sometimes"}, {"--min", "-1"}, {"--max", "0"}, {"--max", "101"}, {"--concurrency", "0"}, {"--sleep-after", "10s"},
@@ -560,7 +560,7 @@ func TestScaleCPUTypeAndGPU(t *testing.T) {
 		"cpu_type": "dedicated", "gpu_type": "l4", "gpu_count": 1})
 	f.on("PATCH /v1/cloud/services/svc_1/settings", map[string]any{"generation": 8, "apply": "needs_redeploy"})
 	code, out, errOut := f.dcloud(t, "scale", "api")
-	if code != 0 || !strings.Contains(out+errOut, "CPU type dedicated") || !strings.Contains(out+errOut, "GPU L4") {
+	if code != 0 || !strings.Contains(out+errOut, "dedicated (billed on the CPU limit)") || !strings.Contains(out+errOut, "L4 (one whole GPU") {
 		t.Fatalf("show: %d %q %q", code, out, errOut)
 	}
 	for _, bad := range [][]string{{"--cpu-type", "fast"}, {"--gpu", "h100"}, {"--gpu", "a16", "--mode", "on-demand"}, {"--mode", "on-demand"}} {

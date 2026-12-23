@@ -99,7 +99,7 @@ func (a *App) githubRepos() error {
 		return nil
 	}
 	if len(res.Repositories) == 0 {
-		a.say("No GitHub repository is connected yet. Connect one with: dcloud github connect [owner/repo]")
+		a.say("No GitHub repository is connected yet.\n> Connect one: dcloud github connect [owner/repo]")
 		return nil
 	}
 	rows := make([][]string, 0, len(res.Repositories))
@@ -132,7 +132,7 @@ func (a *App) connectGitHub(repo string, browser bool, agentWait time.Duration, 
 	}
 	what := firstNonEmpty(repo, "your GitHub account")
 	if c.Status == "connected" {
-		a.say("%s is connected to Dispra Cloud.", what)
+		a.done("%s is connected to Dispra Cloud.", what)
 		return c, nil
 	}
 	if !a.onDashboard(c.URL) {
@@ -155,18 +155,24 @@ func (a *App) connectGitHub(repo string, browser bool, agentWait time.Duration, 
 	case a.JSON:
 		a.P.Refuse(link(ask)) // the first line, before the wait; how it ended is the last
 	default:
-		a.say("Connect %s in your browser:\n  %s", what, c.URL)
+		a.say("Connect %s in your browser:\n> %s", what, c.URL)
 	}
 	if browser && !a.AgentMode && a.Getenv("SSH_CONNECTION") == "" { // over SSH a browser would open on the other machine
 		_ = openURL(c.URL)
 	}
+	wait := "Waiting for GitHub… (Ctrl+C stops waiting; the link works for 15 minutes)"
+	var sp *out.Spinner
 	if !a.AgentMode {
-		a.say("Waiting for GitHub… (Ctrl+C stops waiting; the link works for 15 minutes)")
+		if sp = a.spin("%s", wait); sp == nil {
+			a.say("%s", wait)
+		}
 	}
+	defer func() { sp.Stop() }()
 	shown, failures := c.Status, 0
 	approval := func() error {
 		r := link("GitHub asked the organisation's owner to approve the Dispra Cloud app. Once they have, open the link and continue, then run the command again.")
 		r.Code = "github_awaiting_approval"
+		sp.Stop()
 		return fail(a.P.Refuse(r))
 	}
 	asked := c.Status == "awaiting_approval" // on an earlier run: the owner may have approved since, so the browser goes on
@@ -193,7 +199,8 @@ func (a *App) connectGitHub(repo string, browser bool, agentWait time.Duration, 
 		failures, now.URL, c = 0, c.URL, now
 		switch c.Status {
 		case "connected":
-			a.say("%s is connected to Dispra Cloud.", what)
+			sp.Stop()
+			a.done("%s is connected to Dispra Cloud.", what)
 			return c, nil
 		case "failed":
 			msg := "GitHub could not be connected (" + firstNonEmpty(c.Reason, "unknown reason") + ")."
@@ -213,13 +220,16 @@ func (a *App) connectGitHub(repo string, browser bool, agentWait time.Duration, 
 			asked = false
 		}
 		if c.Status != shown {
+			sp.Stop()
 			switch c.Status {
 			case "needs_install":
 				a.say("The Dispra Cloud app isn't installed on that GitHub account yet: go on in the browser.")
 			case "needs_repo":
 				a.say("The app is installed but can't read %s yet: add the repository in the browser.", what)
 			}
-			shown = c.Status
+			if shown = c.Status; !a.AgentMode {
+				sp = a.spin("%s", wait)
+			}
 		}
 	}
 }

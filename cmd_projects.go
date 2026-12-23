@@ -3,7 +3,6 @@ package main
 import (
 	"flag"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/DispraLabs/dispra-cli/internal/out"
@@ -87,7 +86,7 @@ func cmdProjects(env Env, _ []string) int {
 			return nil
 		}
 		if len(ps) == 0 {
-			a.say("No projects yet. Create one with: dcloud project create <name>")
+			a.say("No projects yet.\n> Create one: dcloud project create <name>")
 			return nil
 		}
 		rows := make([][]string, 0, len(ps))
@@ -151,7 +150,14 @@ func (a *App) projectCreate(name, region string) error {
 	if err != nil {
 		return err
 	}
-	return a.result(res, "Created %s (%s). Work in it from a folder with: dcloud init --project %s", name, prj, prj)
+	if a.JSON {
+		a.P.Result(res)
+		return nil
+	}
+	a.done("Created the project %s.", name)
+	a.projectCard(project{Prj: prj, Name: name, Description: str(res["description"]), Status: str(res["status"])})
+	a.say("> Work in it from a folder: dcloud init --project %s", prj)
+	return nil
 }
 
 // createProject makes a project in the workspace; region "" is the server's default (India).
@@ -175,9 +181,13 @@ func (a *App) projectShow(p project) error {
 		a.P.Result(p)
 		return nil
 	}
-	rows := [][]string{{"name", p.Name}, {"id", p.Prj}, {"description", dash(p.Description)}, {"status", dash(p.Status)}, {"services", fmt.Sprint(p.ServiceCount)}}
-	a.table([]string{"PROJECT", ""}, rows)
+	a.projectCard(p, out.Field{Name: "Services", Value: fmt.Sprint(p.ServiceCount)})
 	return nil
+}
+
+func (a *App) projectCard(p project, more ...out.Field) {
+	fields := []out.Field{{Name: "ID", Value: p.Prj}, {Name: "Description", Value: p.Description}, {Name: "Status", Value: p.Status}}
+	a.card(p.Name, append(append(fields, more...), out.Field{Name: "Dashboard", Value: a.dashboardURL(p.Prj)})...)
 }
 
 func (a *App) projectUpdate(p project, changes map[string]any) error {
@@ -201,6 +211,7 @@ func (a *App) projectDelete(p project) error {
 		return err
 	}
 	var with []string
+	var goes []out.Field
 	for _, k := range []struct {
 		what string
 		list []named
@@ -212,6 +223,7 @@ func (a *App) projectDelete(p project) error {
 		for i, n := range k.list {
 			names[i] = n.Name
 		}
+		goes = append(goes, out.Field{Name: strings.ToUpper(k.what[:1]) + k.what[1:], Value: strings.Join(names, ", ")})
 		with = append(with, k.what+" ("+strings.Join(names, ", ")+")")
 	}
 	question := fmt.Sprintf("Delete project %s (%s) for good? There is no undo.", p.Name, p.Prj)
@@ -223,7 +235,9 @@ func (a *App) projectDelete(p project) error {
 	case a.AgentMode || a.JSON:
 		return a.confirm(question)
 	default:
-		fmt.Fprintf(os.Stderr, "%s\nType the project's name to delete it: ", question)
+		look := a.P.ErrLook
+		a.P.Info("%s", look.Card(fmt.Sprintf("This deletes %s (%s) for good. There is no undo.", p.Name, p.Prj), goes))
+		a.P.Ask("Type the project's name to delete it:", "")
 		line, _ := a.input().ReadString('\n')
 		if strings.TrimSpace(line) != p.Name {
 			return fail(a.P.Refuse(out.Refusal{Status: "refused", Code: "cancelled", Message: "Nothing changed."}))

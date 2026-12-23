@@ -4,6 +4,8 @@ import (
 	"flag"
 	"fmt"
 	"strings"
+
+	"github.com/DispraLabs/dispra-cli/internal/out"
 )
 
 type volume struct {
@@ -63,7 +65,7 @@ func cmdVolumes(env Env, _ []string) int {
 			return nil
 		}
 		if len(vols) == 0 {
-			a.say("%s has no volumes. Create one with: dcloud volume create <name> --size 10Gi", a.envNm)
+			a.say("%s has no volumes.\n> Create one: dcloud volume create <name> --size 10Gi", a.envNm)
 			return nil
 		}
 		rows := [][]string{}
@@ -72,14 +74,12 @@ func cmdVolumes(env Env, _ []string) int {
 			for _, x := range v.Attachments {
 				att = append(att, firstNonEmpty(x.Name, x.Svc)+":"+x.MountPath)
 			}
-			rows = append(rows, []string{v.Name, gib(v.SizeBytes), gib(v.UsedBytes), dash(v.State), dash(strings.Join(att, ", ")), v.Vol})
+			rows = append(rows, []string{v.Name, human(v.SizeBytes), human(v.UsedBytes), dash(v.State), dash(strings.Join(att, ", ")), v.Vol})
 		}
 		a.table([]string{"VOLUME", "SIZE", "USED", "STATE", "ATTACHED", "ID"}, rows)
 		return nil
 	})
 }
-
-func gib(b int64) string { return fmt.Sprintf("%.1fGi", float64(b)/(1<<30)) }
 
 // volumeFlags: create, attach, backup, restore.
 func volumeFlags(fs *flag.FlagSet) func(Env, []string) int {
@@ -122,7 +122,9 @@ func (a *App) volumeCreate(name, size string) error {
 	if a.JSON {
 		a.P.Result(v)
 	} else {
-		a.say("Created volume %s (%s, %s). Attach it with: dcloud volume attach %s <service> <path>", v.Name, gib(v.SizeBytes), v.Vol, v.Name)
+		a.done("Created the volume %s.", v.Name)
+		a.card(v.Name, out.Field{Name: "ID", Value: v.Vol}, out.Field{Name: "Size", Value: human(v.SizeBytes)}, out.Field{Name: "State", Value: v.State})
+		a.say("> Attach it: dcloud volume attach %s <service> <path>", v.Name)
 	}
 	return nil
 }
@@ -143,7 +145,7 @@ func (a *App) volumeAttach(name, svcName, path string) error {
 	if a.JSON {
 		a.P.Result(out)
 	} else {
-		a.say("Attached %s to %s at %s. It mounts at the next deployment: dcloud redeploy %s", v.Name, svc.Name, path, svc.Name)
+		a.done("Attached %s to %s at %s.\n> It mounts at the next deployment: dcloud redeploy %s", v.Name, svc.Name, path, svc.Name)
 	}
 	return nil
 }
@@ -163,7 +165,7 @@ func (a *App) volumeBackup(name string) error {
 	if a.JSON {
 		a.P.Result(map[string]any{"status": out.Status, "vol": v.Vol, "bkp": out.Bkp})
 	} else {
-		a.say("Backup of %s requested (%s).", v.Name, out.Bkp)
+		a.done("Backup of %s requested (%s).", v.Name, out.Bkp)
 	}
 	return nil
 }
@@ -187,7 +189,7 @@ func (a *App) volumeRestore(name, bkp string) error {
 	if a.JSON {
 		a.P.Result(map[string]any{"status": out.Status, "from": v.Vol, "bkp": bkp, "vol": out.Vol, "name": out.Name})
 	} else {
-		a.say("Restoring %s into a new volume %s (%s). %s itself is unchanged.", bkp, out.Name, out.Vol, v.Name)
+		a.done("Restoring %s into a new volume %s (%s). %s itself is unchanged.", bkp, out.Name, out.Vol, v.Name)
 	}
 	return nil
 }

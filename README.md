@@ -72,6 +72,15 @@ Start from a template on the [Marketplace](https://dispralabs.com/cloud/template
 
 In CI, set `DCLOUD_TOKEN` to a project's developer key instead of signing in. The committed `dcloud.yaml` says the rest.
 
+## What it prints
+
+For people, dcloud answers in words: one line when a change is done (`✓ Signed out.`), an object as a title with a line per field, a list as a table, and the
+next command to run where there is one. Ids are always shown whole and nothing is boxed in, so any of it can be selected and pasted into
+an AI assistant or a ticket. On a terminal, states have a colour (green is well, yellow is on its way, red needs a look), and a table too
+wide for the window becomes one block per row. In a pipe or a file the same words come out plain. `NO_COLOR=1` turns the colours off.
+
+JSON is for scripts: add `--json` to any command. `dcloud api` is the one command that always prints the API's own answer.
+
 ## AI coding agents
 
 `dcloud agents` writes the instructions Claude Code, Codex, Cursor and other agents read into the repository: a block in
@@ -113,6 +122,7 @@ From a terminal: `claude plugin marketplace add DispraLabs/dispra-cli && claude 
 - `DCLOUD_AGENT=1` - force agent mode.
 - `DCLOUD_DEBUG=1` - print one line per API request to stderr: method, route, status, time, the server's request id and this run's
   trace id. Never a token or a query string.
+- `NO_COLOR=1` - no colours.
 - `DCLOUD_NO_UPDATE_CHECK=1` - no daily check for a new release.
 
 Every request of one run carries the same `X-Trace-Id` and the flow `cli.<command>:<key>` (`X-Flow`), so the server files a run's

@@ -161,6 +161,84 @@ func noFlags(fn func(Env, []string) int) func(*flag.FlagSet) func(Env, []string)
 	return func(*flag.FlagSet) func(Env, []string) int { return fn }
 }
 
+// helpGroups is the order of `dcloud help` for a person: what one works on, most used first. A command in no group is under "More".
+var helpGroups = []struct {
+	name     string
+	commands []string
+}{
+	{"Start", []string{"login", "init", "deploy", "status", "open"}},
+	{"Projects and environments", []string{"projects", "project", "environments", "env"}},
+	{"Services", []string{"services", "redeploy", "rollback", "restart", "stop", "start", "scale", "gpus", "delete", "service"}},
+	{"See what runs", []string{"logs", "metrics", "ssh"}},
+	{"dcloud.yaml and variables", []string{"plan", "apply", "config", "vars"}},
+	{"Addresses and network", []string{"domains", "domain", "endpoint", "network", "ips", "ip", "vpcs", "vpc", "nats", "nat"}},
+	{"Storage", []string{"volumes", "volume", "buckets", "bucket"}},
+	{"GitHub and templates", []string{"github", "templates", "template", "import", "imports"}},
+	{"dcloud itself", []string{"whoami", "logout", "upgrade", "version", "agents", "api"}},
+}
+
+// help is `dcloud help` on a terminal: the commands in groups, each on a line.
+func help(w io.Writer, l out.Look) {
+	fmt.Fprintf(w, "%s, the Dispra Cloud CLI\n\n  %s\n", l.Bold("dcloud"), l.Cyan("dcloud <command> [args]"))
+	line := func(n string) {
+		text := []rune(commands[n].help)
+		if room := l.Width - 17; l.Width > 0 && room > 20 && len(text) > room {
+			text = append(text[:room-1], '…')
+		}
+		fmt.Fprintf(w, "  %s %s\n", l.Cyan(fmt.Sprintf("%-13s", n)), string(text))
+	}
+	grouped := map[string]bool{}
+	for _, g := range helpGroups {
+		fmt.Fprintf(w, "\n%s\n", l.Bold(g.name))
+		for _, n := range g.commands {
+			grouped[n] = true
+			line(n)
+		}
+	}
+	rest := []string{}
+	for n := range commands {
+		if !grouped[n] {
+			rest = append(rest, n)
+		}
+	}
+	if sort.Strings(rest); len(rest) > 0 {
+		fmt.Fprintf(w, "\n%s\n", l.Bold("More"))
+		for _, n := range rest {
+			line(n)
+		}
+	}
+	fmt.Fprintf(w, "\n%s\n", l.Bold("With every command"))
+	for _, f := range [][2]string{{"--project", "the project (prj_...) instead of dcloud.yaml's"}, {"--env", "the environment instead of dcloud.yaml's"}, {"--yes", "answer the questions with yes"}, {"--json", "JSON for scripts and AI agents"}} {
+		fmt.Fprintf(w, "  %s %s\n", l.Cyan(fmt.Sprintf("%-13s", f[0])), f[1])
+	}
+	fmt.Fprintln(w, "\n"+l.Text("One command: `dcloud <command> -h`. In CI, set DCLOUD_TOKEN to a project key instead of signing in."))
+}
+
+// commandHelp is `dcloud <command> -h` on a terminal: what it does, its forms, and its own flags.
+func commandHelp(p out.Printer, cmd command, fs *flag.FlagSet) {
+	l := p.ErrLook
+	p.Note("%s\n", strings.ToUpper(cmd.help[:1])+cmd.help[1:])
+	p.Usage("dcloud " + cmd.usage)
+	common := map[string]bool{"json": true, "yes": true, "project": true, "env": true}
+	head := false
+	fs.VisitAll(func(f *flag.Flag) {
+		if common[f.Name] {
+			return
+		}
+		if !head {
+			head = true
+			fmt.Fprintf(p.Err, "\n%s\n", l.Bold("Flags"))
+		}
+		name := "--" + f.Name
+		if f.Name == "f" || f.Name == "n" {
+			name = "-" + f.Name
+		}
+		fmt.Fprintf(p.Err, "  %s  %s\n", l.Cyan(fmt.Sprintf("%-17s", name)), f.Usage)
+	})
+	fmt.Fprintln(p.Err, "\n"+l.Dim("Also: --project, --env, --yes, --json"))
+}
+
+// usage is `dcloud help` in a pipe: a plain list, which the docs' CLI reference is made from.
 func usage(w io.Writer) {
 	fmt.Fprintln(w, "usage: dcloud [--json] [--yes] [--project prj_...] [--env name] <command> [args]")
 	fmt.Fprintln(w, "\ncommands:")
@@ -191,18 +269,35 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 func runWith(args []string, stdout, stderr io.Writer, stdin io.Reader, getenv func(string) string, tty bool) int {
 	var c Common
+	printer := func(json bool) out.Printer {
+		return out.Printer{JSON: json, Out: stdout, Err: stderr, OutLook: out.LookOf(stdout, getenv), ErrLook: out.LookOf(stderr, getenv)}
+	}
+	showHelp := func() {
+		if p := printer(false); p.ErrLook.Fancy {
+			help(stderr, p.ErrLook)
+			return
+		}
+		usage(stderr)
+	}
 	pre := flag.NewFlagSet("dcloud", flag.ContinueOnError)
-	pre.SetOutput(stderr)
+	pre.SetOutput(io.Discard) // parseFail says what is wrong
 	commonFlags(pre, &c)
 	showVersion := pre.Bool("version", false, "print the version")
 	if err := pre.Parse(args); err != nil {
-		return parseFail(err, args, stdout, stderr)
+		if errors.Is(err, flag.ErrHelp) {
+			showHelp()
+			return 0
+		}
+		return parseFail(err, "help", args, printer)
 	}
 	if *showVersion {
-		return printVersion(out.Printer{JSON: c.JSON, Out: stdout, Err: stderr})
+		return printVersion(printer(c.JSON))
 	}
 	if pre.NArg() == 0 || pre.Arg(0) == "help" {
-		usage(stderr)
+		if _, ok := commands[pre.Arg(1)]; ok { // dcloud help deploy
+			return runWith([]string{pre.Arg(1), "-h"}, stdout, stderr, stdin, getenv, tty)
+		}
+		showHelp()
 		if pre.NArg() == 0 {
 			return 1
 		}
@@ -211,27 +306,37 @@ func runWith(args []string, stdout, stderr io.Writer, stdin io.Reader, getenv fu
 	name, rest := pre.Arg(0), pre.Args()[1:]
 	cmd, ok := commands[name]
 	if !ok {
-		p := out.Printer{JSON: c.JSON, Out: stdout, Err: stderr}
-		msg := "unknown command: " + name + " (dcloud help lists them)"
+		p := printer(c.JSON)
+		msg := "unknown command: " + name + " (`dcloud help` lists them)"
 		if name == "link" || name == "unlink" {
 			msg = "dcloud " + name + " is gone: dcloud.yaml says which project and environment a folder works in (project: and environment:). `dcloud init` writes them."
 		}
 		return p.Refuse(out.Refusal{Status: "refused", Code: "unknown_command", Message: msg})
 	}
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	fs.Usage = func() { fmt.Fprintf(stderr, "usage: dcloud %s\n", cmd.usage); fs.PrintDefaults() }
+	fs.SetOutput(io.Discard)
+	fs.Usage = func() {}
 	commonFlags(fs, &c)
 	runFn := cmd.flags(fs)
 	positional, err := parseInterspersed(fs, rest)
 	if err != nil {
-		return parseFail(err, append(append([]string{}, args...), rest...), stdout, stderr)
+		if errors.Is(err, flag.ErrHelp) {
+			if p := printer(false); p.ErrLook.Fancy {
+				commandHelp(p, cmd, fs)
+				return 0
+			}
+			fs.SetOutput(stderr)
+			fmt.Fprintf(stderr, "usage: dcloud %s\n", cmd.usage)
+			fs.PrintDefaults()
+			return 0
+		}
+		return parseFail(err, name+" -h", append(append([]string{}, args...), rest...), printer)
 	}
 	env := Env{Common: c, Stdin: stdin, Getenv: getenv}
 	if stdin == io.Reader(os.Stdin) && tty && isTTY(os.Stderr) && runtime.GOOS != "windows" && getenv("TERM") != "dumb" {
 		env.Term = os.Stdin
 	}
-	env.P = out.Printer{JSON: env.JSON, Out: stdout, Err: stderr}
+	env.P = printer(env.JSON)
 	env.AgentMode, env.AgentName = agent.Detect(getenv, tty)
 	env.RunHeader = newRunHeader(name)
 	if getenv("DCLOUD_DEBUG") != "" {
@@ -275,17 +380,17 @@ func firstNonEmpty(v ...string) string {
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
-// parseFail: -h exits 0; any other flag error exits 1 (a JSON "usage" refusal with --json).
-func parseFail(err error, args []string, stdout, stderr io.Writer) int {
-	if errors.Is(err, flag.ErrHelp) {
-		return 0
-	}
+// parseFail is a flag error: exit 1 (a JSON "usage" refusal with --json), with the help that says what the command takes.
+func parseFail(err error, help string, args []string, printer func(bool) out.Printer) int {
 	json := false
 	for _, a := range args {
 		if a == "--json" || a == "-json" {
 			json = true
 		}
 	}
-	p := out.Printer{JSON: json, Out: stdout, Err: stderr}
-	return p.Refuse(out.Refusal{Status: "refused", Code: "usage", Message: err.Error()})
+	msg := err.Error()
+	if !json {
+		msg += "\n> What it takes: dcloud " + help
+	}
+	return printer(json).Refuse(out.Refusal{Status: "refused", Code: "usage", Message: msg})
 }

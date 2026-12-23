@@ -178,12 +178,12 @@ func (a *App) deployFromFile(f *deployFile, name, folder string, wait bool) (use
 		if res, err = a.applyPlan(cfg, p, false, true); err != nil {
 			return true, err
 		}
-		a.say("Applied to %s.", a.envNm)
+		a.done("Applied to %s.", a.envNm)
 	} else {
 		a.warnAll(append(append([]string{}, p.Warnings...), notes...))
 	}
 
-	list, stopped := a.deployNamed(f, p, res, names, name != "", folder)
+	list, stopped := a.deployNamed(f, p, res, names, name != "", folder, wait)
 	failed := stopped != nil
 	for _, d := range list {
 		failed = failed || d.Error != ""
@@ -226,7 +226,7 @@ func (a *App) confirmDeploy(f *deployFile, p configPlan, notes []string) error {
 		}
 		return fail(a.P.Refuse(refusal))
 	}
-	a.say("%s changes %s:", f.path, a.envNm)
+	a.P.Title(f.path + " changes " + a.envNm)
 	unmanaged := p.Unmanaged
 	p.Unmanaged = nil
 	a.showPlan(p)
@@ -247,12 +247,14 @@ func (a *App) confirmDeploy(f *deployFile, p configPlan, notes []string) error {
 
 func (a *App) warnAll(list []string) {
 	for _, w := range list {
-		a.say("warning: %s", w)
+		if !a.JSON {
+			a.P.Warn(w)
+		}
 	}
 }
 
 // deployNamed deploys each service apply hasn't deployed already. An error stops it, already printed; list then has what started before.
-func (a *App) deployNamed(f *deployFile, p configPlan, res applied, names []string, asked bool, folder string) (list []deployed, stopped error) {
+func (a *App) deployNamed(f *deployFile, p configPlan, res applied, names []string, asked bool, folder string, wait bool) (list []deployed, stopped error) {
 	list = []deployed{}
 	svcs, err := a.services()
 	if err != nil {
@@ -279,7 +281,7 @@ func (a *App) deployNamed(f *deployFile, p configPlan, res applied, names []stri
 		case done.Dep != "":
 			d.Dep = done.Dep
 		case missing[n] != "":
-			d.Error = "Dispra Cloud can't read " + missing[n] + " on GitHub: dcloud github connect " + missing[n]
+			d.Error = "Dispra Cloud can't read " + missing[n] + " on GitHub. Connect it with `dcloud github connect " + missing[n] + "`."
 		case done.Error != "" && (src == nil || src.Path == ""): // a folder is ours to upload, anything else went wrong
 			d.Error = done.Error
 		case s.Svc == "":
@@ -292,9 +294,11 @@ func (a *App) deployNamed(f *deployFile, p configPlan, res applied, names []stri
 			}
 		}
 		if d.Error != "" {
-			a.say("%s: not deployed. %s", n, d.Error)
+			if !a.JSON {
+				a.P.Warn(n + " was not deployed. " + d.Error)
+			}
 		} else {
-			a.say("%s: deploying (%s). Follow it: dcloud logs %s --build %s", n, d.Dep, n, d.Dep)
+			a.deploying(n, d.Dep, wait)
 		}
 		list = append(list, d)
 	}

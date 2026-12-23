@@ -57,6 +57,10 @@ func Whoami(ctx context.Context, p out.Printer, c api.Client, s creds.Store) int
 		if roleRank[eff] == 0 {
 			eff = "viewer"
 		}
+		if !p.JSON {
+			p.Card(m.Name, []out.Field{{Name: "Email", Value: m.Email}, {Name: "User ID", Value: m.Usr}, {Name: "Workspace ID", Value: cr.OrgID}, {Name: "Workspace role", Value: title(m.OrgRole)}, {Name: "This sign-in", Value: title(eff) + " access"}})
+			return 0
+		}
 		p.Result(map[string]any{"status": "ok",
 			"user": map[string]string{"id": m.Usr, "name": m.Name, "email": m.Email},
 			"org":  map[string]string{"id": cr.OrgID}, "org_role": m.OrgRole, "role_cap": rcap, "effective_role": eff})
@@ -92,15 +96,19 @@ func Logout(ctx context.Context, p out.Printer, c api.Client, s creds.Store, dir
 		return sessionErr(p, err)
 	}
 	clearPending(dir)
-	if cr.RefreshToken == "" {
-		p.Result(map[string]any{"status": "ok", "revoked": false, "message": "Not signed in."})
+	say := func(revoked bool, msg string) int {
+		if p.JSON {
+			p.Result(map[string]any{"status": "ok", "revoked": revoked, "message": msg})
+		} else {
+			p.Done("%s", msg)
+		}
 		return 0
+	}
+	if cr.RefreshToken == "" {
+		return say(false, "Not signed in.")
 	}
 	if c.Do(ctx, "POST", "/v1/auth/signout", map[string]string{"refresh_token": cr.RefreshToken}, nil, "") == nil {
-		p.Result(map[string]any{"status": "ok", "revoked": true, "message": "Signed out."})
-		return 0
+		return say(true, "Signed out.")
 	}
-	p.Result(map[string]any{"status": "ok", "revoked": false,
-		"message": "Signed out on this device. The server could not be reached, so the session stays listed until it expires or you remove it in the dashboard."})
-	return 0
+	return say(false, "Signed out on this device. The server could not be reached, so the session stays listed until it expires or you remove it in the dashboard.")
 }

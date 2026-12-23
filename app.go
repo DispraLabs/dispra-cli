@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/signal"
 	"strings"
-	"text/tabwriter"
 
 	"golang.org/x/term"
 
@@ -287,7 +286,7 @@ func (a *App) service(name string) (service, error) {
 		return svcs[0], nil
 	}
 	if len(svcs) == 0 {
-		return service{}, a.refuse("no_services", a.envNm+" has no services yet. Write a dcloud.yaml with dcloud init, then create and deploy them with dcloud deploy.")
+		return service{}, a.refuse("no_services", a.envNm+" has no services yet. Write a dcloud.yaml with `dcloud init`, then create and deploy them with `dcloud deploy`.")
 	}
 	if name == "" {
 		return service{}, a.refuse("service_required", fmt.Sprintf("Name the service (%s has: %s).", a.envNm, strings.Join(names, ", ")))
@@ -297,12 +296,7 @@ func (a *App) service(name string) (service, error) {
 
 // table prints rows to stdout (people read it there, and scripts use --json).
 func (a *App) table(header []string, rows [][]string) {
-	w := tabwriter.NewWriter(a.stdout(), 2, 4, 2, ' ', 0)
-	fmt.Fprintln(w, strings.Join(header, "\t"))
-	for _, r := range rows {
-		fmt.Fprintln(w, strings.Join(r, "\t"))
-	}
-	_ = w.Flush()
+	a.P.Table(header, rows)
 }
 
 func (a *App) stdout() interface{ Write([]byte) (int, error) } {
@@ -315,7 +309,7 @@ func (a *App) stdout() interface{ Write([]byte) (int, error) } {
 // say is a line for people (stderr); with --json nothing is said, the result line says it.
 func (a *App) say(format string, args ...any) {
 	if !a.JSON {
-		a.P.Info(format, args...)
+		a.P.Note(format, args...)
 	}
 }
 
@@ -327,7 +321,7 @@ func (a *App) confirm(question string) error {
 	if a.AgentMode || a.JSON {
 		return fail(a.P.Refuse(out.Refusal{Status: "action_required", Code: "confirmation_required", Message: question + " Run again with --yes to go ahead.", Action: "confirm"}))
 	}
-	fmt.Fprintf(os.Stderr, "%s [y/N] ", question)
+	a.P.Ask(question, "[y/N]")
 	line, _ := a.input().ReadString('\n')
 	if s := strings.ToLower(strings.TrimSpace(line)); s == "y" || s == "yes" {
 		return nil
@@ -345,7 +339,7 @@ func (a *App) input() *bufio.Reader {
 
 // askYes asks Y/n: Enter is yes. Only for people (callers check agent mode and --json); no answer at all (end of input) is no.
 func (a *App) askYes(question string) bool {
-	fmt.Fprintf(os.Stderr, "%s [Y/n] ", question)
+	a.P.Ask(question, "[Y/n]")
 	line, err := a.input().ReadString('\n')
 	s := strings.ToLower(strings.TrimSpace(line))
 	return s == "y" || s == "yes" || (s == "" && err == nil)

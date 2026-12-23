@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/DispraLabs/dispra-cli/internal/out"
 )
 
 // deployFlags: deploy (apply what dcloud.yaml changes, then build the latest commit; for a service deployed from a folder, upload it and
@@ -105,12 +107,60 @@ func (a *App) deployStarted(svc service, action, dep string, wait bool) error {
 		a.P.Result(map[string]any{"status": "ok", "service": svc.Name, "svc": svc.Svc, "dep": dep})
 		return nil
 	}
-	a.say("%s: %s started (%s).", svc.Name, action, dep)
+	a.done("%s: %s started (%s).", svc.Name, action, dep)
 	if !wait {
-		a.say("Follow it with: dcloud logs %s --build %s", svc.Name, dep)
+		a.say("> Follow it: dcloud logs %s --build %s", svc.Name, dep)
 		return nil
 	}
 	return a.waitDeployment(svc, dep)
+}
+
+// deploying says a deployment of several started.
+func (a *App) deploying(name, dep string, wait bool) {
+	a.done("%s: deploying (%s).", name, dep)
+	if !wait {
+		a.say("> Follow it: dcloud logs %s --build %s", name, dep)
+	}
+}
+
+// deploymentState says a deployment moved on.
+func (a *App) deploymentState(name, dep, state string, after time.Duration) {
+	if a.JSON || finalStates[state] { // how it ended has a line of its own
+		return
+	}
+	l := a.P.ErrLook
+	at := ""
+	if after >= time.Second {
+		at = " after " + out.Took(after)
+	}
+	a.P.Info("  %s %s", l.State(state), l.Dim(out.Clean(name+" "+dep+at)))
+}
+
+// deploymentEnded says how a deployment ended: live, with the addresses it answers on, or not, with where to read why.
+func (a *App) deploymentEnded(name, svc, dep, state, code string, took time.Duration) {
+	if a.JSON {
+		return
+	}
+	if state == "live" {
+		msg := fmt.Sprintf("%s is live (%s, took %s).", name, dep, out.Took(took))
+		var res struct {
+			Endpoints []endpoint `json:"endpoints"`
+		}
+		if a.cl.Do(a.ctx, "GET", "/services/"+esc(svc)+"/endpoints", nil, &res) == nil {
+			for _, e := range res.Endpoints {
+				if e.Type == "public_http" && domainState(e) != "unverified" && e.URL != "" {
+					msg += "\n> Open: " + e.URL
+				}
+			}
+		}
+		a.done("%s", msg)
+		return
+	}
+	why := strings.ReplaceAll(state, "_", " ")
+	if code != "" {
+		why += " (" + code + ")"
+	}
+	a.P.Fail("%s did not go live: %s ended %s.\n> Read its build log: dcloud logs %s --build %s", name, dep, why, name, dep)
 }
 
 func arg(args []string, i int) string {
@@ -162,24 +212,26 @@ var finalStates = map[string]bool{"live": true, "failed": true, "superseded": tr
 
 // waitDeployment polls the deployment until it ends: live is success, anything else a failure.
 func (a *App) waitDeployment(svc service, dep string) error {
-	last := ""
+	last, start := "", time.Now()
+	var sp *out.Spinner
+	defer func() { sp.Stop() }()
 	for {
 		var d deployment
 		if err := a.get("/services/"+esc(svc.Svc)+"/deployments/"+esc(dep), &d); err != nil {
 			return err
 		}
 		if d.State != last {
-			a.say("%s: %s", dep, d.State)
-			last = d.State
+			sp.Stop()
+			a.deploymentState(svc.Name, dep, d.State, time.Since(start))
+			sp, last = a.spin("Waiting for %s to go live", svc.Name), d.State
 		}
 		if finalStates[d.State] {
+			sp.Stop()
 			if a.JSON {
 				a.P.Result(map[string]any{"status": map[bool]string{true: "ok", false: "failed"}[d.State == "live"], "service": svc.Name, "dep": dep, "state": d.State, "error_code": d.ErrorCode})
 			}
+			a.deploymentEnded(svc.Name, svc.Svc, dep, d.State, d.ErrorCode, time.Since(start))
 			if d.State != "live" {
-				if !a.JSON {
-					a.P.Info("The deployment ended %s %s. Read its build log: dcloud logs %s --build %s", d.State, d.ErrorCode, svc.Name, dep)
-				}
 				return fail(1)
 			}
 			return nil
@@ -217,11 +269,11 @@ func lifecycleFlags(action string) func(*flag.FlagSet) func(Env, []string) int {
 				}
 				switch action {
 				case "restart":
-					a.say("%s is restarting.", svc.Name)
+					a.done("%s is restarting.", svc.Name)
 				case "stop":
-					a.say("%s is stopped. Start it with: dcloud start %s", svc.Name, svc.Name)
+					a.done("%s is stopped.\n> Start it: dcloud start %s", svc.Name, svc.Name)
 				default:
-					a.say("%s is starting.", svc.Name)
+					a.done("%s is starting.", svc.Name)
 				}
 				return nil
 			})
@@ -419,11 +471,11 @@ func scaleFlags(fs *flag.FlagSet) func(Env, []string) int {
 			}
 			switch out["apply"] {
 			case "needs_redeploy":
-				a.say("%s: saved. It applies at the next deployment (dcloud redeploy %s).", svc.Name, svc.Name)
+				a.done("%s: saved. It applies at the next deployment.\n> Deploy it now: dcloud redeploy %s", svc.Name, svc.Name)
 			case "deploy_started":
-				a.say("%s: saved, deploying (%v).", svc.Name, out["dep"])
+				a.done("%s: saved, deploying (%v).", svc.Name, out["dep"])
 			default:
-				a.say("%s: applied.", svc.Name)
+				a.done("%s: applied.", svc.Name)
 			}
 			return nil
 		})
@@ -574,34 +626,37 @@ func printScale(a *App, name string, s scaleSettings) error {
 			"scale_mode": s.Mode, "scale_min": s.ScaleMin, "scale_max": s.ScaleMax, "scale_concurrency": s.Concurrency, "scale_sleep_after_s": s.SleepAfterS, "request_timeout_s": s.TimeoutS})
 		return nil
 	}
+	fields := []out.Field{{Name: "CPU", Value: vcpu(int(s.CPUMillis)) + " per replica"}, {Name: "Memory", Value: memory(int(s.MemoryMB)) + " per replica"}, {Name: "Disk", Value: memory(int(s.DiskMB)) + " per replica"}}
+	add := func(name, format string, args ...any) {
+		fields = append(fields, out.Field{Name: name, Value: fmt.Sprintf(format, args...)})
+	}
 	if s.Mode == "on_demand" {
-		a.say("%s: on demand, %dm CPU, %d MB memory, %d MB disk per replica.", name, int(s.CPUMillis), int(s.MemoryMB), int(s.DiskMB))
-		a.say("  %d to %d replicas in each region, a new one when replicas each have %d concurrent requests.", s.ScaleMin, s.ScaleMax, s.Concurrency)
-		a.say("  Sleeps after %ds with no requests; a request may take %ds, cold start included.", s.SleepAfterS, s.TimeoutS)
-		a.say("  Billed per second while replicas are awake, plus ₹30 per million requests.")
+		add("Scaling", "on demand, %d to %d replicas in each region", s.ScaleMin, s.ScaleMax)
+		add("New replica", "when replicas each have %d concurrent requests", s.Concurrency)
+		add("Sleeps", "after %ds with no requests", s.SleepAfterS)
+		add("Request limit", "%ds, cold start included", s.TimeoutS)
+		add("Billing", "per second while replicas are awake, plus ₹30 per million requests")
+		a.card(name, fields...)
 		return nil
 	}
-	a.say("%s: always on, %dm CPU, %d MB memory, %d MB disk per replica; %d replica(s) in the project's region.", name, int(s.CPUMillis), int(s.MemoryMB), int(s.DiskMB), max(int(s.Replicas), 1))
-	if s.CPUType == "dedicated" || s.GPUType != "none" {
-		line := "Advanced: CPU type " + s.CPUType
-		if s.CPUType == "dedicated" {
-			line += " (billed on the CPU limit)"
-		}
-		if s.GPUType != "none" {
-			line += ", GPU " + strings.ToUpper(s.GPUType) + " (one whole GPU per replica, billed per second)"
-		}
-		a.say("%s.", line)
+	add("Scaling", "always on, %s in the project's region", count(int64(max(int(s.Replicas), 1)), "replica", "replicas"))
+	if s.CPUType == "dedicated" {
+		add("CPU type", "dedicated (billed on the CPU limit)")
+	}
+	if s.GPUType != "none" {
+		add("GPU", "%s (one whole GPU per replica, billed per second)", strings.ToUpper(s.GPUType))
 		if s.GPU != nil && s.GPU.Waiting {
-			a.say("  Waiting for a GPU machine (%ds so far; it usually takes about 10 minutes).", s.GPU.WaitingS)
+			add("GPU machine", "waiting for one (%s so far; it usually takes about 10 minutes)", out.Took(time.Duration(s.GPU.WaitingS)*time.Second))
 		}
 	}
 	if !on {
-		a.say("Memory autoscaling: off (every replica keeps %d MB).", int(s.MemoryMB))
-		return nil
+		add("Autoscaling", "off (every replica keeps %s of memory)", memory(int(s.MemoryMB)))
+	} else {
+		add("Autoscaling", "on, %s to %s of memory per replica, each region on its own", memory(lo), memory(hi))
+		add("Scales up", "at %d%%, when the busiest replica stays there 5 minutes", s.UpPct)
+		add("Scales down", "at %d%%, when every replica stays under it for an hour", s.DownPct)
 	}
-	a.say("Memory autoscaling: on, %d MB to %d MB per replica, each region on its own.", lo, hi)
-	a.say("  Scale up at %d%%: more memory when the busiest replica stays there 5 minutes.", s.UpPct)
-	a.say("  Scale down at %d%%: less memory when every replica stays under it for an hour.", s.DownPct)
+	a.card(name, fields...)
 	return nil
 }
 

@@ -83,7 +83,7 @@ func TestDeployAppliesTheFileFirst(t *testing.T) {
 	f := deployAPI(t, true, plans(change("create", "service", "web")), map[string]any{"service": "web", "svc": "svc_2", "dep": "dep_2"})
 	p := newPerson(t, f)
 	code, o, e := p.dcloud(true, "\n", "deploy", "--wait") // Enter is yes
-	if code != 0 || !strings.Contains(o, "+ create service web") || !strings.Contains(e, "dep_2: live") || !strings.Contains(e, "left as is: service old") {
+	if code != 0 || !strings.Contains(o, "+ create service web") || !strings.Contains(e, "web is live (dep_2") || !strings.Contains(e, "left as is: service old") {
 		t.Fatalf("exit %d\n%s\n%s", code, o, e)
 	}
 	if b := f.body(t, "POST "+applyPath, 0); b["plan_hash"] != "pln_1" || b["prune"] != false || b["deploy"] != true {

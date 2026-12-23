@@ -16,7 +16,7 @@ func TestMetrics(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut)
 	}
-	for _, want := range []string{"410m (41% of 1000m)", "600.0 MiB (59% of 1024.0 MiB)", "360 (2.0/s)", "1.11% (3 app 5xx, 1 at the edge)", "p50 30 ms, p95 150 ms", "cell-in"} {
+	for _, want := range []string{"0.41 vCPU (41% of 1 vCPU)", "600 MiB (59% of 1 GiB)", "360 (2.0/s)", "1.11% (3 app 5xx, 1 at the edge)", "p50 30 ms, p95 150 ms", "cell-in"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}

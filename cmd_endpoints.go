@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/DispraLabs/dispra-cli/internal/out"
 )
 
 // endpointFlags: add <service> <public_http|public_tcp|public_udp|private> [--port N] [--transport tcp|udp] [--proxy-protocol] [--name n] [--label l],
@@ -140,7 +142,7 @@ func cmdEndpoint(env Env, args []string, o endpointOpts) int {
 		if a.JSON {
 			a.P.Result(map[string]any{"status": "removed", "service": svc.Name, "endpoint": e.ID})
 		} else {
-			a.say("Removed %s from %s.", e.URL, svc.Name)
+			a.done("Removed %s from %s.", e.URL, svc.Name)
 		}
 		return nil
 	})
@@ -157,7 +159,7 @@ func (a *App) findEndpoint(svc service, key string) (endpoint, error) {
 			return e, nil
 		}
 	}
-	return endpoint{}, a.refuse("endpoint_not_found", fmt.Sprintf("%s has no address named %s. See dcloud domains %s.", svc.Name, key, svc.Name))
+	return endpoint{}, a.refuse("endpoint_not_found", fmt.Sprintf("%s has no address named %s. See `dcloud domains %s`.", svc.Name, key, svc.Name))
 }
 
 func (a *App) showEndpoint(svc service, e endpoint, verb string) error {
@@ -165,11 +167,16 @@ func (a *App) showEndpoint(svc service, e endpoint, verb string) error {
 		a.P.Result(e)
 		return nil
 	}
-	extra := ""
+	a.done("%s an address for %s.", verb, svc.Name)
+	proxy := ""
 	if e.ProxyProtocol {
-		extra = ", PROXY protocol v2 on"
+		proxy = "PROXY protocol v2 on"
 	}
-	a.say("%s %s for %s: %s (%s → container port %s%s). Reference: {{ %s.$URL.%s }}", verb, e.Type, svc.Name, e.URL, transportOf(e), strconv.Itoa(e.Port), extra, svc.Name, dash(e.Label))
+	fields := []out.Field{{Name: "Address", Value: e.URL}, {Name: "ID", Value: e.ID}, {Name: "Type", Value: e.Type}, {Name: "Goes to", Value: "container port " + strconv.Itoa(e.Port) + " (" + transportOf(e) + ")"}, {Name: "Headers", Value: proxy}}
+	if e.Label != "" {
+		fields = append(fields, out.Field{Name: "In variables", Value: "{{ " + svc.Name + ".$URL." + e.Label + " }}"})
+	}
+	a.card(firstNonEmpty(e.Label, e.ID), fields...)
 	return nil
 }
 

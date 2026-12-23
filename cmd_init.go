@@ -146,9 +146,11 @@ services:
 			a.P.Result(res)
 			return 0
 		}
-		a.say("Wrote %s:\n\n%s\nNext:", file, text)
+		a.done("Wrote %s", file)
+		look := a.P.ErrLook
+		a.P.Info("\n%s\n\n%s", look.Dim(strings.TrimSpace(text)), look.Bold("Next"))
 		for _, n := range next {
-			a.say("  %s", n)
+			a.say("> %s", n)
 		}
 		if kind == "github" {
 			a.say("Commit and push first: Dispra Cloud builds what is on GitHub. A push to %s then deploys %s.", br, svc)
@@ -291,7 +293,7 @@ func (a *App) newProject(name, def string) (project, error) {
 	if err != nil {
 		return project{}, err
 	}
-	a.say("Created %s (%s).", name, prj)
+	a.done("Created %s (%s).", name, prj)
 	return project{Prj: prj, Name: name}, nil
 }
 
@@ -335,7 +337,7 @@ func initTarget(env Env, file string) int {
 			return a.refuse("write_failed", err.Error())
 		}
 		return a.result(map[string]any{"status": "ok", "file": file, "project": to.Project, "project_name": to.Name, "environment": to.Environment, "next": []string{"dcloud deploy"}},
-			"%s now works in %s / %s.\nNext:\n  dcloud deploy", file, to.Name, to.Environment)
+			"%s now works in %s / %s.\n> Next: dcloud deploy", file, to.Name, to.Environment)
 	})
 }
 
