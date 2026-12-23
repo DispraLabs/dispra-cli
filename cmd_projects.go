@@ -8,8 +8,8 @@ import (
 	"github.com/DispraLabs/dispra-cli/internal/out"
 )
 
-// Projects (`dcloud projects`, `dcloud project ...`): list, create, change and delete them. A developer's sign-in is enough. A project key works
-// inside its one project: it can show, change and delete that one, never list or create others.
+// Projects (`dcloud projects`, `dcloud project ...`): list, create, change and delete them. A developer's sign-in is enough. A key of the
+// whole workspace does the same with full access; a key limited to a project sees, changes and deletes that one, and creates none.
 
 const projectUsage = "usage: dcloud project create <name> [--region india|us] | show <project> | update <project> [--name <new>] [--description <text>] | delete <project>"
 
@@ -24,8 +24,15 @@ type project struct {
 }
 
 func (a *App) projects() ([]project, error) {
-	if a.key {
-		return nil, a.refuse("sign_in_required", "A project key works in one project. Run `dcloud login` to list or create projects.")
+	if err := a.workspace(); err != nil {
+		return nil, err
+	}
+	if a.keyPrj != "" {
+		p, err := a.projectByName(a.keyPrj)
+		if err != nil {
+			return nil, err
+		}
+		return []project{p}, nil
 	}
 	var out struct {
 		Projects []project `json:"projects"`
@@ -43,9 +50,6 @@ func (a *App) projectByName(name string) (project, error) {
 		}
 		p.Prj = name
 		return p, nil
-	}
-	if a.key {
-		return project{}, a.refuse("project_required", "With a project key, give the project's id (prj_...).")
 	}
 	all, err := a.projects()
 	if err != nil {
@@ -162,8 +166,11 @@ func (a *App) projectCreate(name, region string) error {
 
 // createProject makes a project in the workspace; region "" is the server's default (India).
 func (a *App) createProject(name, region string) (res map[string]any, prj string, err error) {
-	if a.key {
-		return nil, "", a.refuse("sign_in_required", "A project key can't create projects. Run `dcloud login`.")
+	if err := a.workspace(); err != nil {
+		return nil, "", err
+	}
+	if a.keyPrj != "" {
+		return nil, "", a.refuse("key_limited_to_project", "This key works in one project only, so it can't create another. Use a key for the whole workspace, or run `dcloud login`.")
 	}
 	body := map[string]any{"org": a.org, "name": name}
 	if region != "" {

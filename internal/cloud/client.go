@@ -1,7 +1,7 @@
 // Package cloud is the client of the Dispra Cloud API (/v1/cloud/*), for both ways of signing in:
 //
 //   - a person (`dcloud login`): a CLI session against the API host (api.dispralabs.com), refreshed when it runs out;
-//   - CI and scripts (DCLOUD_TOKEN=dsp_live_...): a project key against the developer API host (devapi.dispralabs.com).
+//   - CI and scripts (DCLOUD_TOKEN=dsp_live_...): a developer key against the developer API host (devapi.dispralabs.com).
 //
 // Both answer the same paths with the same JSON. Every write carries an Idempotency-Key that stays the same across the client's retries, so
 // a retry never does a thing twice; 429 and 5xx are retried after Retry-After (or a short backoff).
@@ -28,7 +28,7 @@ type Client struct {
 	API api.Client
 	// Bearer returns the credential to send; rejected is the one the server just refused (refresh it), or "".
 	Bearer func(ctx context.Context, rejected string) (string, error)
-	// Key is true for a project key (DCLOUD_TOKEN): a 401 is final, there is nothing to refresh.
+	// Key is true for a developer key (DCLOUD_TOKEN): a 401 is final, there is nothing to refresh.
 	Key bool
 	// Retries on 429 and 5xx (default 3); Sleep is time.Sleep unless a test replaces it.
 	Retries int

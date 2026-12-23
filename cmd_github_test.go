@@ -272,7 +272,7 @@ func TestApplyWithoutConnecting(t *testing.T) {
 	if code, _, _ := p.dcloud(true, "", "--yes", "apply", "-f", planFile(t, f, never)); code != 0 || len(f.called("POST "+connBase)) != 0 || f.appliedHash(t) != "pln_1" {
 		t.Fatal("--yes")
 	}
-	// a project key applies what it can
+	// a developer key applies what it can
 	f = newFakeAPI(t)
 	file := planFile(t, f, never)
 	if code, _, _ := f.dcloud(t, "--yes", "apply", "-f", file); code != 0 || f.appliedHash(t) != "pln_1" {

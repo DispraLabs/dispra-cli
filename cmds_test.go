@@ -108,7 +108,7 @@ func (f *fakeAPI) called(prefix string) []string {
 	return out
 }
 
-// dcloud runs the CLI against the fake with a project key, aimed at prj_1 / production.
+// dcloud runs the CLI against the fake with a developer key, aimed at prj_1 / production.
 func (f *fakeAPI) dcloud(t *testing.T, args ...string) (int, string, string) {
 	t.Helper()
 	env := map[string]string{"DCLOUD_TOKEN": "dsp_test", "DCLOUD_DEVAPI_URL": f.URL}

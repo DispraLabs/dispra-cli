@@ -25,8 +25,9 @@ type App struct {
 	Env
 	ctx    context.Context
 	cl     *cloud.Client
-	key    bool   // signed in with DCLOUD_TOKEN (a project key)
-	org    string // a CLI session's workspace
+	key    bool   // signed in with DCLOUD_TOKEN (a developer key)
+	org    string // the sign-in's workspace; a key's once workspace() has asked
+	keyPrj string // the one project a key is limited to, once workspace() has asked; "" for the whole workspace
 	prj    string
 	env    string
 	envNm  string
@@ -39,7 +40,7 @@ type fail int
 
 func (f fail) Error() string { return fmt.Sprintf("exit %d", int(f)) }
 
-// open builds the client: a project key (DCLOUD_TOKEN) against the developer API, or this device's sign-in against the API.
+// open builds the client: a developer key (DCLOUD_TOKEN) against the developer API, or this device's sign-in against the API.
 func open(env Env) (*App, error) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	a := &App{Env: env, ctx: ctx, cancel: stop}
@@ -64,7 +65,7 @@ func open(env Env) (*App, error) {
 	}
 	if errors.Is(err, creds.ErrNotFound) {
 		return nil, fail(env.P.Refuse(out.Refusal{Status: "login_required", Code: "login_required",
-			Message: "Not signed in. Run `dcloud login` (or set DCLOUD_TOKEN to a project key in CI).", Action: "login"}))
+			Message: "Not signed in. Run `dcloud login` (or set DCLOUD_TOKEN to a developer key in CI).", Action: "login"}))
 	}
 	a.org = cr.OrgID
 	a.cl = &cloud.Client{API: c, Bearer: func(ctx context.Context, rejected string) (string, error) {
@@ -74,6 +75,22 @@ func open(env Env) (*App, error) {
 		return creds.Refresh(ctx, s, c, rejected)
 	}}
 	return a, nil
+}
+
+// workspace finds the workspace a developer key belongs to, and the project it is limited to, if any. A sign-in knows its own already.
+func (a *App) workspace() error {
+	if !a.key || a.org != "" {
+		return nil
+	}
+	var me struct {
+		Org string `json:"org"`
+		Prj string `json:"prj"`
+	}
+	if err := a.get("/me", &me); err != nil {
+		return err
+	}
+	a.org, a.keyPrj = me.Org, me.Prj
+	return nil
 }
 
 func (a *App) close() {

@@ -211,7 +211,7 @@ func help(w io.Writer, l out.Look) {
 	for _, f := range [][2]string{{"--project", "the project (prj_...) instead of dcloud.yaml's"}, {"--env", "the environment instead of dcloud.yaml's"}, {"--yes", "answer the questions with yes"}, {"--json", "JSON for scripts and AI agents"}} {
 		fmt.Fprintf(w, "  %s %s\n", l.Cyan(fmt.Sprintf("%-13s", f[0])), f[1])
 	}
-	fmt.Fprintln(w, "\n"+l.Text("One command: `dcloud <command> -h`. In CI, set DCLOUD_TOKEN to a project key instead of signing in."))
+	fmt.Fprintln(w, "\n"+l.Text("One command: `dcloud <command> -h`. In CI, set DCLOUD_TOKEN to a developer key instead of signing in."))
 }
 
 // commandHelp is `dcloud <command> -h` on a terminal: what it does, its forms, and its own flags.
@@ -250,7 +250,7 @@ func usage(w io.Writer) {
 	for _, n := range names {
 		fmt.Fprintf(w, "  %-13s %s\n", n, commands[n].help)
 	}
-	fmt.Fprintln(w, "\nSign in with `dcloud login`, or set DCLOUD_TOKEN to a project key (CI). dcloud.yaml says which project and\nenvironment a folder works in: `dcloud init` writes it.")
+	fmt.Fprintln(w, "\nSign in with `dcloud login`, or set DCLOUD_TOKEN to a developer key (CI). dcloud.yaml says which project and\nenvironment a folder works in: `dcloud init` writes it.")
 }
 
 // printVersion: "dcloud 0.1.0" for a person, {"version":"0.1.0"} with --json.
