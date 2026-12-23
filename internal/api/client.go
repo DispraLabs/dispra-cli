@@ -85,9 +85,9 @@ type MetadataReceiver interface{ SetMetadata(Metadata) }
 
 func (e *Error) Error() string {
 	if e.Message == "" {
-		return fmt.Sprintf("api error %d: %s", e.Status, e.Code)
+		return e.Code
 	}
-	return fmt.Sprintf("api error %d: %s: %s", e.Status, e.Code, e.Message)
+	return e.Code + ": " + e.Message
 }
 
 // New refuses a non-https base unless the host is loopback.
@@ -184,9 +184,36 @@ func (c Client) DoHeader(ctx context.Context, method, path string, body, out any
 	return nil
 }
 
-// ErrorFrom reads an error answer: the envelope {"data", "code", "message", "metadata"}.
+// statusCode is the business code of an answer that carries none (a proxy's page in front of the API), from its HTTP status: an
+// Error always has one.
+func statusCode(status int) string {
+	switch status {
+	case http.StatusUnauthorized:
+		return "AUTH_REQUIRED"
+	case http.StatusForbidden:
+		return "PERMISSION_DENIED"
+	case http.StatusNotFound:
+		return "RESOURCE_NOT_FOUND"
+	case http.StatusRequestEntityTooLarge:
+		return "PAYLOAD_TOO_LARGE"
+	case http.StatusTooManyRequests:
+		return "RATE_LIMITED"
+	case http.StatusBadGateway:
+		return "BAD_GATEWAY"
+	case http.StatusServiceUnavailable:
+		return "SERVICE_UNAVAILABLE"
+	case http.StatusGatewayTimeout:
+		return "UPSTREAM_TIMEOUT"
+	}
+	if status >= 500 {
+		return "INTERNAL_ERROR"
+	}
+	return "REQUEST_REFUSED"
+}
+
+// ErrorFrom reads an error answer: the envelope {"data", "code", "message", "metadata"}. Its Code is never empty.
 func ErrorFrom(resp *http.Response, raw []byte) *Error {
-	e := &Error{Status: resp.StatusCode, RequestID: resp.Header.Get("X-Request-Id")}
+	e := &Error{Status: resp.StatusCode, Code: statusCode(resp.StatusCode), RequestID: resp.Header.Get("X-Request-Id")}
 	if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s > 0 {
 		e.RetryAfter = time.Duration(s) * time.Second
 	}
@@ -205,7 +232,10 @@ func ErrorFrom(resp *http.Response, raw []byte) *Error {
 	if d := strings.TrimSpace(string(env.Data)); d != "" && d != "null" {
 		e.Data = env.Data
 	}
-	e.Code, e.Message, e.Details = env.Code, env.Message, env.Metadata.Details
+	if env.Code != "" {
+		e.Code = env.Code
+	}
+	e.Message, e.Details = env.Message, env.Metadata.Details
 	if env.Metadata.RequestID != "" {
 		e.RequestID = env.Metadata.RequestID
 	}

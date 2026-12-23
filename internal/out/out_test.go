@@ -64,3 +64,17 @@ func TestRefuseAlwaysEmitsAllKeys(t *testing.T) {
 		t.Errorf("shape: %v", m)
 	}
 }
+
+func TestRefuseShowsTheAPICode(t *testing.T) {
+	var e bytes.Buffer
+	p := Printer{Err: &e}
+	p.Refuse(Refusal{Status: "refused", Code: "SERVICE_NOT_FOUND", Message: "We couldn't find that.", ShowCode: true})
+	if e.String() != "We couldn't find that. (SERVICE_NOT_FOUND)\n" {
+		t.Errorf("%q", e.String())
+	}
+	e.Reset()
+	p.Refuse(Refusal{Status: "refused", Code: "cancelled", Message: "Nothing changed."})
+	if e.String() != "Nothing changed.\n" {
+		t.Errorf("our own refusals say no code: %q", e.String())
+	}
+}
