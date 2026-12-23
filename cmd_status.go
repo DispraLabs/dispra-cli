@@ -3,12 +3,10 @@ package main
 import (
 	"flag"
 	"fmt"
-	"os"
 	"os/exec"
 	"runtime"
 	"strings"
 
-	"github.com/DispraLabs/dispra-cli/internal/link"
 	"github.com/DispraLabs/dispra-cli/internal/out"
 )
 
@@ -49,7 +47,7 @@ func cmdStatus(env Env, _ []string) int {
 			a.P.Result(map[string]any{"project": a.prj, "environment": a.env, "environment_name": a.envNm, "services": svcs})
 			return nil
 		}
-		a.say("%s / %s", firstNonEmpty(a.prjNm, a.prj), a.envNm)
+		a.say("%s / %s", a.projectName(), a.envNm)
 		rows := make([][]string, 0, len(svcs))
 		for _, s := range svcs {
 			rows = append(rows, []string{s.Name, dash(s.DepState), dash(s.Dep), fmt.Sprintf("%dm", s.CPUMillis), fmt.Sprintf("%dMi", s.MemoryMB), s.Svc})
@@ -115,7 +113,7 @@ func envFlags(fs *flag.FlagSet) func(Env, []string) int {
 			if a.JSON {
 				a.P.Result(out)
 			} else {
-				a.say("Created %s (%v). Use it with --env %s, or dcloud link --env %s.", args[1], out["env"], args[1], args[1])
+				a.say("Created %s (%v). Use it with --env %s, or name it in dcloud.yaml: environment: %s", args[1], out["env"], args[1], args[1])
 			}
 			return nil
 		})
@@ -125,12 +123,7 @@ func envFlags(fs *flag.FlagSet) func(Env, []string) int {
 // cmdOpen opens the dashboard on the project, or on a service.
 func cmdOpen(env Env, args []string) int {
 	return withTarget(env, func(a *App) error {
-		org := a.org
-		if org == "" { // a project key: the project's workspace, from the link
-			wd, _ := os.Getwd()
-			l, _, _ := link.Find(wd)
-			org = l.Org
-		}
+		org := a.org // a project key doesn't know its workspace: the dashboard's first page then
 		base := firstNonEmpty(a.Getenv("DCLOUD_APP_URL"), defaultApp)
 		u := base + "/w/" + esc(org) + "/" + esc(a.prj) + "/" + esc(a.env)
 		if org == "" {

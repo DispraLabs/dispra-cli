@@ -1,6 +1,6 @@
 ---
 name: dcloud
-description: Work with Dispra Cloud through dcloud, the Dispra Cloud CLI. Use when the person wants to deploy a service to Dispra Cloud, check what is deployed or why a deployment failed, read build or runtime logs, set or list environment variables, add or verify a custom domain, change dcloud.yaml (plan and apply), connect a GitHub repository, start from a Marketplace template (search and import), or link a repository to a Dispra project. Also use when the repository has a .dcloud/ folder, a dcloud.yaml file, or an AGENTS.md or CLAUDE.md that mentions dcloud.
+description: Work with Dispra Cloud through dcloud, the Dispra Cloud CLI. Use when the person wants to deploy a service to Dispra Cloud, check what is deployed or why a deployment failed, read build or runtime logs, set or list environment variables, add or verify a custom domain, change dcloud.yaml (plan and apply), connect a GitHub repository, start from a Marketplace template (search and import), or set a repository's Dispra project. Also use when the repository has a dcloud.yaml file, or an AGENTS.md or CLAUDE.md that mentions dcloud.
 ---
 
 # Dispra Cloud with dcloud
@@ -30,7 +30,7 @@ Run `dcloud --version`. If the command is missing, install it (ask the person fi
 - dcloud never prompts when `CLAUDECODE=1` is set (Claude Code sets it), so it never hangs waiting for input.
 - `dcloud help` lists every command; `dcloud <command> -h` shows its flags.
 
-## 3. Sign in and link
+## 3. Sign in and name the project
 
 Check with `dcloud status --json`: it answers the services, or a refusal that says what's missing.
 
@@ -40,8 +40,10 @@ Check with `dcloud status --json`: it answers the services, or a refusal that sa
 - In a sandbox, CI, or the cloud (no browser): the person sets `DCLOUD_TOKEN` to a project developer key, made in the dashboard
   under Project settings > Developer. Recommend the least access that works (`read` to look, `deploy` to deploy, `full` only for
   variables, domains and dcloud.yaml) and a key limited to a non-production environment. Never ask them to paste the key into the chat.
-- `not_linked`: `dcloud link --project prj_... --env <name> --json` writes `.dcloud/` (it ignores itself in git). Without a link,
-  pass `--project` and `--env` to each command. With a key, `--project` is required.
+- `NO_PROJECT`: `dcloud.yaml` names the project (`project: prj_...`) and `environment:` every command in its folder works in, and
+  there is none, or it names no project. Ask the person which to use (`dcloud projects --json` lists them), then
+  `dcloud init --project <name or prj_...> --env <name> --json` writes the file, or adds the two lines to the one there. With a key,
+  give the `prj_...` id. `--project` and `--env` on a command override the file.
 - `dcloud agents` writes these instructions into the repository's `AGENTS.md` (and `CLAUDE.md`), so other agents get them too.
 
 ## 4. The deploy loop
@@ -71,7 +73,7 @@ Other deployment commands: `dcloud redeploy <service>` (the live build again, fo
 
 Services and projects: `dcloud delete <service>` deletes a service (its volumes stay; `dcloud service restore <svc_...>` brings it back for
 7 days; take it out of `dcloud.yaml` too, or the next deploy creates it again). `dcloud projects --json` lists the workspace's projects,
-`dcloud project create <name> [--link]` makes one, `dcloud project update <project> --name <new>` renames it, and
+`dcloud project create <name>` makes one, `dcloud project update <project> --name <new>` renames it, and
 `dcloud project delete <project>` deletes it and everything in it for good. Both deletes answer `CONFIRMATION_REQUIRED` with what goes.
 
 ## 5. Variables, domains, dcloud.yaml
@@ -86,7 +88,7 @@ Services and projects: `dcloud delete <service>` deletes a service (its volumes 
   `.$PORT`, `.$PROTOCOL` for a part. `dcloud domains --json` shows each endpoint's `label`; `dcloud domain rename <service>
   <name> <new-name>` renames one and rewrites its references. Put such values in single quotes so the shell keeps `$URL`.
 - `dcloud.yaml` describes an environment (services, variables, domains, volumes). `dcloud config validate` checks the file,
-  `dcloud init --json [--name web] [--port 3000]` writes a first one for a repository that has none, and `dcloud config export`
+  `dcloud init --json --project <project> --env <name> [--name web] [--port 3000]` writes a first one for a repository that has none, and `dcloud config export`
   writes the current environment as one. `dcloud deploy` applies it and deploys; `dcloud plan --json` only shows the changes, and
   `dcloud apply` only applies them. `apply --prune` also deletes what the file leaves out: read its plan first.
 - `code: GITHUB_NOT_CONNECTED` (exit 2, from `dcloud deploy`, `dcloud apply` or `dcloud github connect owner/repo --json`): Dispra can't read that GitHub

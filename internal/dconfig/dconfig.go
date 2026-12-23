@@ -143,6 +143,69 @@ func Load(path string) (json.RawMessage, error) {
 	return Parse(raw)
 }
 
+// Target is the project and environment the file at path names ("" for one it doesn't). It reads only those two keys: any other mistake in
+// the file is for the commands that use the rest of it.
+func Target(path string) (project, environment string, err error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", "", err
+	}
+	var t struct {
+		Project     string `yaml:"project"`
+		Environment string `yaml:"environment"`
+	}
+	if err := yaml.Unmarshal(raw, &t); err != nil {
+		return "", "", fmt.Errorf("%s: %s", path, strings.TrimPrefix(err.Error(), "yaml: "))
+	}
+	return strings.TrimSpace(t.Project), strings.TrimSpace(t.Environment), nil
+}
+
+// AddTarget puts project: (with its name as a comment) and environment: at the top of a file that has no project:, below the comments it
+// starts with, and leaves every other line alone. A file that already names an environment keeps it.
+func AddTarget(raw []byte, project, name, environment string) ([]byte, error) {
+	var have struct {
+		Environment string `yaml:"environment"`
+	}
+	if err := yaml.Unmarshal(raw, &have); err != nil {
+		return nil, err
+	}
+	add := TargetLines(project, name, "")
+	if have.Environment == "" {
+		add = TargetLines(project, name, environment)
+	}
+	lines, at := strings.SplitAfter(string(raw), "\n"), 0
+	for at < len(lines) {
+		t := strings.TrimSpace(lines[at])
+		if t != "" && !strings.HasPrefix(t, "#") && t != "---" {
+			break
+		}
+		at++
+	}
+	head := strings.Join(lines[:at], "")
+	if head != "" && !strings.HasSuffix(head, "\n") {
+		head += "\n"
+	}
+	next := []byte(head + add + strings.Join(lines[at:], ""))
+	if _, err := Parse(next); err != nil { // a file written in another style ({ ... }): better told than broken
+		return nil, err
+	}
+	return next, nil
+}
+
+// TargetLines are the two lines that say which environment a file is for; the name is only a comment, since a project can be renamed.
+func TargetLines(project, name, environment string) string {
+	s := "project: " + project
+	if name = strings.Join(strings.Fields(name), " "); name != "" {
+		s += " # " + name
+	}
+	s += "\n"
+	if environment != "" {
+		v, _ := yaml.Marshal(environment)
+		s += "environment: " + string(v)
+	}
+	return s
+}
+
 // Parse checks YAML text and turns it into JSON.
 func Parse(raw []byte) (json.RawMessage, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(raw))

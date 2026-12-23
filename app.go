@@ -11,11 +11,14 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"golang.org/x/term"
+
 	"github.com/DispraLabs/dispra-cli/internal/api"
 	"github.com/DispraLabs/dispra-cli/internal/cloud"
 	"github.com/DispraLabs/dispra-cli/internal/creds"
-	"github.com/DispraLabs/dispra-cli/internal/link"
+	"github.com/DispraLabs/dispra-cli/internal/dconfig"
 	"github.com/DispraLabs/dispra-cli/internal/out"
+	"github.com/DispraLabs/dispra-cli/internal/pick"
 )
 
 // App is a command's working state: the API client, and (once resolved) the project and environment it works in.
@@ -28,7 +31,6 @@ type App struct {
 	prj    string
 	env    string
 	envNm  string
-	prjNm  string
 	cancel func()
 	in     *bufio.Reader
 }
@@ -143,28 +145,66 @@ func exit(err error) int {
 	return 1
 }
 
-// target resolves the project and environment: --project/--env over the folder's link; an environment name becomes its id.
-func (a *App) target() error {
+// fileTarget is the project and environment a dcloud.yaml names.
+type fileTarget struct {
+	Path        string `json:"-"`
+	Project     string `json:"project"`
+	Environment string `json:"environment"`
+}
+
+// findTarget reads which project and environment the dcloud.yaml at or above the current folder names; nil when there is no file. It reads
+// only those two keys, so that a mistake elsewhere in the file doesn't stop dcloud logs.
+func findTarget() (*fileTarget, error) {
 	wd, _ := os.Getwd()
-	l, _, err := link.Find(wd)
-	if err != nil && !errors.Is(err, link.ErrNotLinked) {
-		return a.refuse("link_unreadable", err.Error())
+	path, err := dconfig.Find(wd)
+	if err != nil {
+		return nil, nil
 	}
-	a.prj, a.prjNm = firstNonEmpty(a.Project, l.Project), l.ProjectName
+	project, environment, err := dconfig.Target(path)
+	if err != nil {
+		return nil, err
+	}
+	return &fileTarget{Path: path, Project: project, Environment: environment}, nil
+}
+
+// target resolves the project and environment: --project and --env, over those dcloud.yaml names; an environment name becomes its id.
+func (a *App) target() error {
+	a.prj = a.Project
+	want, path := a.Env.Env, ""
 	if a.prj == "" {
-		return fail(a.P.Refuse(out.Refusal{Status: "action_required", Code: "not_linked",
-			Message: "This folder isn't linked to a project. Run `dcloud link`, or pass --project prj_... --env <name>.", Action: "link"}))
-	}
-	want := a.Env.Env
-	if want == "" && a.Project == "" {
-		a.env, a.envNm = l.Environment, l.EnvironmentName
-		if a.env != "" {
-			return nil
+		t := a.File // the file this command reads (-f)
+		if t == nil {
+			var err error
+			if t, err = findTarget(); err != nil {
+				return a.refuse("invalid_config", err.Error())
+			}
+		}
+		if t == nil {
+			return fail(a.P.Refuse(out.Refusal{Status: "action_required", Code: "no_project", Action: "init",
+				Message: "There is no dcloud.yaml here or in a folder above to say which project this is. Run `dcloud init` to write one, or pass --project prj_... --env <name>."}))
+		}
+		if t.Project == "" {
+			return fail(a.P.Refuse(out.Refusal{Status: "action_required", Code: "no_project", Action: "init",
+				Message: t.Path + " doesn't say which project it is for. Add project: prj_... and environment: to it (`dcloud init` does that for you), or pass --project prj_... --env <name>."}))
+		}
+		if !strings.HasPrefix(t.Project, "prj_") {
+			return a.refuse("invalid_config", fmt.Sprintf("%s: project: is the project's id (prj_...), not %q. `dcloud projects` lists them.", t.Path, t.Project))
+		}
+		a.prj, path = t.Project, t.Path
+		if want == "" {
+			want = t.Environment
 		}
 	}
 	envs, err := a.environments()
 	if err != nil {
 		return err
+	}
+	names := make([]string, 0, len(envs))
+	for _, e := range envs {
+		names = append(names, e.Name)
+	}
+	if want == "" && path != "" && len(envs) > 1 { // never guess which of them a file means
+		return a.refuse("environment_required", fmt.Sprintf("%s doesn't name an environment: add environment: to it, or pass --env (the project has: %s).", path, strings.Join(names, ", ")))
 	}
 	if want == "" { // the environment named production, else the first one
 		for _, e := range envs {
@@ -182,11 +222,18 @@ func (a *App) target() error {
 			return nil
 		}
 	}
-	names := make([]string, 0, len(envs))
-	for _, e := range envs {
-		names = append(names, e.Name)
-	}
 	return a.refuse("environment_not_found", fmt.Sprintf("No environment %q in this project (it has: %s).", want, strings.Join(names, ", ")))
+}
+
+// projectName is the project's name for a line to people; its id when it can't be read.
+func (a *App) projectName() string {
+	var p struct {
+		Name string `json:"name"`
+	}
+	if a.cl.Do(a.ctx, "GET", "/projects/"+esc(a.prj), nil, &p) != nil || p.Name == "" {
+		return a.prj
+	}
+	return p.Name
 }
 
 type environment struct {
@@ -304,24 +351,46 @@ func (a *App) askYes(question string) bool {
 	return s == "y" || s == "yes" || (s == "" && err == nil)
 }
 
-// choose asks for one of options by number (people only).
+// choose asks for one of options (people only).
 func (a *App) choose(prompt string, options []string) (int, error) {
+	i, _, err := a.pick(pick.Menu{Title: prompt, Options: options})
+	return i, err
+}
+
+// pick asks for one of a menu's options, people only: with the arrow keys at a real terminal, by number anywhere else. It answers
+// len(Options) for Create, and what was typed to filter.
+func (a *App) pick(m pick.Menu) (int, string, error) {
 	if a.AgentMode || a.JSON {
-		return -1, errors.New("no one to ask")
+		return -1, "", errors.New("no one to ask")
+	}
+	if a.Term != nil {
+		fd := int(a.Term.Fd())
+		if old, err := term.MakeRaw(fd); err == nil {
+			defer func() { _ = term.Restore(fd, old) }()
+			width, _, err := term.GetSize(int(os.Stderr.Fd()))
+			if err != nil || width <= 0 {
+				width = 80
+			}
+			return pick.Run(a.input(), os.Stderr, width, m)
+		}
+	}
+	options := m.Options
+	if m.Create != "" {
+		options = append(append([]string{}, options...), m.Create)
 	}
 	for i, o := range options {
 		fmt.Fprintf(os.Stderr, "  %d) %s\n", i+1, o)
 	}
 	r := a.input()
 	for {
-		fmt.Fprintf(os.Stderr, "%s [1-%d]: ", prompt, len(options))
+		fmt.Fprintf(os.Stderr, "%s [1-%d]: ", m.Title, len(options))
 		line, err := r.ReadString('\n')
 		var n int
 		if _, e := fmt.Sscanf(strings.TrimSpace(line), "%d", &n); e == nil && n >= 1 && n <= len(options) {
-			return n - 1, nil
+			return n - 1, "", nil
 		}
 		if err != nil {
-			return -1, err
+			return -1, "", err
 		}
 	}
 }

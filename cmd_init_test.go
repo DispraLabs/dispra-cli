@@ -7,10 +7,16 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/zalando/go-keyring"
 )
 
 func initIn(t *testing.T, dir string, tty bool, stdin string, args ...string) (int, string, string, string) {
 	t.Helper()
+	keyring.MockInit() // signed out, whoever runs the tests
+	home := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", home)
+	t.Setenv("HOME", home)
 	t.Chdir(dir)
 	var o, e bytes.Buffer
 	code := runWith(append([]string{"init"}, args...), &o, &e, strings.NewReader(stdin), func(string) string { return "" }, tty)
@@ -35,13 +41,18 @@ func gitRepo(t *testing.T, origin, branch string) string {
 func TestInitFromGitHub(t *testing.T) {
 	dir := gitRepo(t, "git@github.com:acme/Shop.API.git", "release")
 	_ = os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM node\nEXPOSE 3000/tcp\n"), 0o644)
-	code, _, e, file := initIn(t, dir, true, "\n\n")
+	code, _, e, file := initIn(t, dir, true, "n\n\n\n")
 	if code != 0 || !strings.Contains(file, "  shop-api:\n    source: { repo: acme/Shop.API, branch: release }\n    start: { port: 3000 }\n") {
 		t.Fatalf("exit %d\n%s\n%s", code, file, e)
 	}
-	if !strings.Contains(e, "dcloud link") || !strings.Contains(e, "dcloud deploy") {
+	if !strings.Contains(e, "dcloud login\n  dcloud init\n") || strings.Contains(file, "project:") || !strings.Contains(e, "dcloud deploy") {
 		t.Errorf("next steps: %s", e)
 	}
+	if code, o, _, again := initIn(t, dir, false, "", "--json"); code != 2 || jsonLines(t, o)[0]["code"] != "LOGIN_REQUIRED" || again != file {
+		t.Fatalf("adding the project signed out: %d %s", code, o)
+	}
+	file = "project: prj_1\n" + file
+	write(t, filepath.Join(dir, "dcloud.yaml"), file)
 	// never over a file that is there, nor beside one of the same repository
 	code, o, _, again := initIn(t, dir, false, "", "--json")
 	if code != 1 || jsonLines(t, o)[0]["code"] != "FILE_EXISTS" || again != file {
@@ -60,7 +71,7 @@ func TestInitFromGitHub(t *testing.T) {
 
 func TestInitAnswersAndFlags(t *testing.T) {
 	dir := gitRepo(t, "https://github.com/acme/web", "1.0")
-	if code, _, _, file := initIn(t, dir, true, "front\n4000\n"); code != 0 || !strings.Contains(file, "  front:\n    source: { repo: acme/web, branch: \"1.0\" }\n    start: { port: 4000 }") {
+	if code, _, _, file := initIn(t, dir, true, "n\nfront\n4000\n"); code != 0 || !strings.Contains(file, "  front:\n    source: { repo: acme/web, branch: \"1.0\" }\n    start: { port: 4000 }") {
 		t.Fatalf("%d %s", code, file)
 	}
 	for _, args := range [][]string{{"--port", "70000"}, {"--name", "a b"}, {"--branch", "a b"}} {

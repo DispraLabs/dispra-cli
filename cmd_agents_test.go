@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/DispraLabs/dispra-cli/internal/link"
 )
 
 // agentsRun runs dcloud with no sign-in in dir (a repository root: it has .git).
@@ -62,7 +60,7 @@ func TestAgentsWritesAndReplacesTheBlock(t *testing.T) {
 	if !strings.HasPrefix(got, mine+"\n"+agentsStart+"\n") || !strings.HasSuffix(got, agentsEnd+"\n") {
 		t.Fatalf("AGENTS.md:\n%s", got)
 	}
-	for _, want := range []string{"--json", "action_url", "dcloud deploy <service> --wait --json", "--build <dep_...>", "dcloud plan --json", "production", "https://docs.dispralabs.com/llms.txt", "https://docs.dispralabs.com", "Not linked yet"} {
+	for _, want := range []string{"--json", "action_url", "dcloud deploy <service> --wait --json", "--build <dep_...>", "dcloud plan --json", "production", "https://docs.dispralabs.com/llms.txt", "https://docs.dispralabs.com", "`project: prj_...`", "dcloud init --project"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("block lacks %q", want)
 		}
@@ -125,13 +123,10 @@ func TestAgentsClaudeMD(t *testing.T) {
 	}
 }
 
-func TestAgentsPrintNamesTheLink(t *testing.T) {
+func TestAgentsPrint(t *testing.T) {
 	d := repoDir(t)
-	if err := link.Save(d, link.Link{Project: "prj_1", ProjectName: "Shop", Environment: "env_2", EnvironmentName: "staging"}); err != nil {
-		t.Fatal(err)
-	}
 	code, out, _ := agentsRun(t, d, "agents", "--print")
-	if code != 0 || !strings.HasPrefix(out, agentsStart) || !strings.Contains(out, "project Shop (prj_1), environment staging (env_2)") {
+	if code != 0 || !strings.HasPrefix(out, agentsStart) {
 		t.Fatalf("%d %q", code, out)
 	}
 	if _, err := os.Stat(filepath.Join(d, "AGENTS.md")); err == nil {
@@ -139,7 +134,7 @@ func TestAgentsPrintNamesTheLink(t *testing.T) {
 	}
 	code, out, _ = agentsRun(t, d, "agents", "--print", "--json")
 	var res map[string]string
-	if err := json.Unmarshal([]byte(out), &res); code != 0 || err != nil || !strings.Contains(res["block"], "prj_1") {
+	if err := json.Unmarshal([]byte(out), &res); code != 0 || err != nil || !strings.Contains(res["block"], "dcloud.yaml") {
 		t.Fatalf("%d %q", code, out)
 	}
 }

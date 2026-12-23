@@ -123,7 +123,7 @@ type deployed struct {
 // deployFromFile deploys name ("": every service of the file). used is false when the file has no say: it is another environment's, it doesn't
 // name the service, or this sign-in may deploy but not change settings. The caller then deploys as without a file.
 func (a *App) deployFromFile(f *deployFile, name, folder string, wait bool) (used bool, err error) {
-	if (f.Environment != "" && a.envNm != "" && f.Environment != a.envNm) || (f.Project != "" && f.Project != a.prj) {
+	if (f.Environment != "" && f.Environment != a.env && !strings.EqualFold(f.Environment, a.envNm)) || (f.Project != "" && f.Project != a.prj) {
 		a.say("%s is for another environment, so nothing of it is applied to %s.", f.path, a.envNm)
 		return false, nil
 	}

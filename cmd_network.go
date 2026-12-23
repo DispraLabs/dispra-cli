@@ -86,7 +86,7 @@ func (a *App) staticIPByName(name string) (staticIP, error) {
 		}
 		names = append(names, ip.Name)
 	}
-	return staticIP{}, a.refuse("static_ip_not_found", fmt.Sprintf("No static IP %q in %s (it has: %s).", name, a.prjNm, dash(strings.Join(names, ", "))))
+	return staticIP{}, a.refuse("static_ip_not_found", fmt.Sprintf("No static IP %q in %s (it has: %s).", name, a.projectName(), dash(strings.Join(names, ", "))))
 }
 
 func (a *App) vpcs() ([]vpc, error) {
@@ -113,7 +113,7 @@ func (a *App) vpcByName(name string) (vpc, error) {
 		}
 		names = append(names, v.Name)
 	}
-	return vpc{}, a.refuse("vpc_not_found", fmt.Sprintf("No VPC %q in %s (it has: %s).", name, a.prjNm, dash(strings.Join(names, ", "))))
+	return vpc{}, a.refuse("vpc_not_found", fmt.Sprintf("No VPC %q in %s (it has: %s).", name, a.projectName(), dash(strings.Join(names, ", "))))
 }
 
 func (a *App) natGateways() ([]natGateway, error) {
@@ -136,7 +136,7 @@ func (a *App) natByName(name string) (natGateway, error) {
 		}
 		names = append(names, n.Name)
 	}
-	return natGateway{}, a.refuse("nat_not_found", fmt.Sprintf("No NAT gateway %q in %s (it has: %s).", name, a.prjNm, dash(strings.Join(names, ", "))))
+	return natGateway{}, a.refuse("nat_not_found", fmt.Sprintf("No NAT gateway %q in %s (it has: %s).", name, a.projectName(), dash(strings.Join(names, ", "))))
 }
 
 func (a *App) result(v any, format string, args ...any) error {
@@ -166,7 +166,7 @@ func cmdIPs(env Env, _ []string) int {
 			return nil
 		}
 		if len(ips) == 0 {
-			a.say("%s has no static IPs. Reserve one with: dcloud ip reserve <name> --region india (%s)", a.prjNm, staticIPPrice)
+			a.say("%s has no static IPs. Reserve one with: dcloud ip reserve <name> --region india (%s)", a.projectName(), staticIPPrice)
 			return nil
 		}
 		rows := [][]string{}
@@ -257,7 +257,7 @@ func ipFlags(fs *flag.FlagSet) func(Env, []string) int {
 				if err := a.do("POST", "/ips/"+esc(ip.Pip)+"/detach", map[string]any{}, &out); err != nil {
 					return err
 				}
-				return a.result(out, "Detached %s. It stays reserved for %s.", ip.Address, a.prjNm)
+				return a.result(out, "Detached %s. It stays reserved for %s.", ip.Address, a.projectName())
 			case "rename":
 				var out staticIP
 				if err := a.do("PATCH", "/ips/"+esc(ip.Pip), map[string]any{"name": args[2]}, &out); err != nil {
@@ -488,7 +488,7 @@ func cmdNATs(env Env, _ []string) int {
 			return nil
 		}
 		if len(ns) == 0 {
-			a.say("%s has no NAT gateways. Create one with: dcloud nat create <name> --vpc <vpc> --region india", a.prjNm)
+			a.say("%s has no NAT gateways. Create one with: dcloud nat create <name> --vpc <vpc> --region india", a.projectName())
 			return nil
 		}
 		rows := [][]string{}

@@ -6,14 +6,13 @@ import (
 	"os"
 	"strings"
 
-	"github.com/DispraLabs/dispra-cli/internal/link"
 	"github.com/DispraLabs/dispra-cli/internal/out"
 )
 
 // Projects (`dcloud projects`, `dcloud project ...`): list, create, change and delete them. A developer's sign-in is enough. A project key works
 // inside its one project: it can show, change and delete that one, never list or create others.
 
-const projectUsage = "usage: dcloud project create <name> [--region india|us] [--link] | show <project> | update <project> [--name <new>] [--description <text>] | delete <project>"
+const projectUsage = "usage: dcloud project create <name> [--region india|us] | show <project> | update <project> [--name <new>] [--description <text>] | delete <project>"
 
 type project struct {
 	Prj          string `json:"prj"`
@@ -106,7 +105,6 @@ func cmdProjects(env Env, _ []string) int {
 
 func projectFlags(fs *flag.FlagSet) func(Env, []string) int {
 	region := fs.String("region", "", "create: india (default) or us")
-	doLink := fs.Bool("link", false, "create: link this folder to the new project")
 	name := fs.String("name", "", "update: the new name")
 	desc := fs.String("description", "", "update: the description (\"\" clears it)")
 	return func(env Env, args []string) int {
@@ -125,7 +123,7 @@ func projectFlags(fs *flag.FlagSet) func(Env, []string) int {
 		return withApp(env, func(a *App) error {
 			switch args[0] {
 			case "create":
-				return a.projectCreate(args[1], *region, *doLink)
+				return a.projectCreate(args[1], *region)
 			case "show", "update", "delete":
 			default:
 				return a.refuse("usage", projectUsage)
@@ -148,27 +146,28 @@ func projectFlags(fs *flag.FlagSet) func(Env, []string) int {
 	}
 }
 
-func (a *App) projectCreate(name, region string, doLink bool) error {
+func (a *App) projectCreate(name, region string) error {
+	res, prj, err := a.createProject(name, region)
+	if err != nil {
+		return err
+	}
+	return a.result(res, "Created %s (%s). Work in it from a folder with: dcloud init --project %s", name, prj, prj)
+}
+
+// createProject makes a project in the workspace; region "" is the server's default (India).
+func (a *App) createProject(name, region string) (res map[string]any, prj string, err error) {
 	if a.key {
-		return a.refuse("sign_in_required", "A project key can't create projects. Run `dcloud login`.")
+		return nil, "", a.refuse("sign_in_required", "A project key can't create projects. Run `dcloud login`.")
 	}
 	body := map[string]any{"org": a.org, "name": name}
 	if region != "" {
 		body["region"] = region
 	}
-	var res map[string]any
 	if err := a.do("POST", "/projects", body, &res); err != nil {
-		return err
+		return nil, "", err
 	}
-	prj, _ := res["prj"].(string)
-	if doLink {
-		a.Project, a.Env.Env = prj, "" // the new project's one environment
-		if !a.JSON {
-			a.say("Created %s (%s).", name, prj)
-		}
-		return a.link()
-	}
-	return a.result(res, "Created %s (%s). Work in it from a folder with: dcloud link --project %s", name, prj, prj)
+	prj = str(res["prj"])
+	return res, prj, nil
 }
 
 func (a *App) projectShow(p project) error {
@@ -234,13 +233,11 @@ func (a *App) projectDelete(p project) error {
 	if err := a.do("DELETE", "/projects/"+esc(p.Prj), map[string]any{"confirm": true}, &res); err != nil {
 		return err
 	}
-	// a link to a project that is gone only makes the next command fail
-	wd, _ := os.Getwd()
-	unlinked := ""
-	if l, root, err := link.Find(wd); err == nil && l.Project == p.Prj && link.Remove(root) == nil {
-		unlinked = " This folder is no longer linked."
+	note := ""
+	if t, err := findTarget(); err == nil && t != nil && t.Project == p.Prj {
+		note = "\n" + t.Path + " still names it: change its project: before the next command here."
 	}
-	return a.result(res, "Deleting %s: its services stop now, and the rest is removed in the background.%s", p.Name, unlinked)
+	return a.result(res, "Deleting %s: its services stop now, and the rest is removed in the background.%s", p.Name, note)
 }
 
 // named is one item of a delete preview.
