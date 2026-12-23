@@ -1,6 +1,6 @@
 // Command dcloud is the Dispra Cloud CLI, for people and for AI agents: everything inside a project of a workspace (services, deployments,
-// logs, shells, variables, volumes, buckets, domains, environments, and dcloud.yaml). Creating projects, people, billing and workspace settings are
-// the dashboard's.
+// logs, shells, variables, volumes, buckets, domains, environments, and dcloud.yaml), and the projects themselves. People, billing and workspace
+// settings are the dashboard's.
 package main
 
 import (
@@ -109,6 +109,10 @@ func init() {
 		"unlink":       {"unlink", "remove this folder's link", noFlags(cmdUnlink)},
 		"status":       {"status", "the environment's services and their deployments", noFlags(cmdStatus)},
 		"services":     {"services", "same as status", noFlags(cmdStatus)},
+		"service":      {"service delete <service> | restore <svc_...>", "delete a service, or bring back one deleted less than 7 days ago", serviceFlags},
+		"delete":       {"delete <service>", "delete a service (asks first; its volumes are kept)", noFlags(cmdDelete)},
+		"projects":     {"projects", "your workspace's projects", noFlags(cmdProjects)},
+		"project":      {"project create <name> [--region india|us] [--link] | show <project> | update <project> [--name <new>] [--description <text>] | delete <project>", "create, show, change or delete a project", projectFlags},
 		"environments": {"environments", "the project's environments", noFlags(cmdEnvironments)},
 		"env":          {"env create <name> [--from <env>]", "create an environment (copying another's services)", envFlags},
 		"open":         {"open [service]", "open the dashboard page", noFlags(cmdOpen)},

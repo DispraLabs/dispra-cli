@@ -16,6 +16,16 @@ func refusal(code, msg string) out.Refusal {
 	return out.Refusal{Status: "refused", Code: code, Message: msg}
 }
 
+// withApp runs fn signed in, without choosing a project or an environment.
+func withApp(env Env, fn func(a *App) error) int {
+	a, err := open(env)
+	if err != nil {
+		return exit(err)
+	}
+	defer a.close()
+	return exit(fn(a))
+}
+
 // withTarget opens the client and resolves the project and environment, then runs fn.
 func withTarget(env Env, fn func(a *App) error) int {
 	a, err := open(env)

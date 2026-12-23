@@ -6,8 +6,8 @@ description: Work with Dispra Cloud through dcloud, the Dispra Cloud CLI. Use wh
 # Dispra Cloud with dcloud
 
 `dcloud` is the Dispra Cloud CLI. Use it, not the dashboard or hand-written API calls, for anything inside a Dispra project:
-services, deployments, logs, variables, domains, volumes, environments and `dcloud.yaml`. Creating projects, inviting people,
-billing and making developer keys happen on the dashboard (https://cloud.dispralabs.com).
+services, deployments, logs, variables, domains, volumes, environments and `dcloud.yaml`, and for the projects themselves. Inviting
+people, billing and making developer keys happen on the dashboard (https://cloud.dispralabs.com).
 
 ## 1. Make sure dcloud is installed
 
@@ -69,6 +69,11 @@ replica against its limits, and the requests, errors and p50/p95 latency the edg
 Other deployment commands: `dcloud redeploy <service>` (the live build again, for new variables), `dcloud restart <service>`,
 `dcloud rollback <service> [dep_...]` (to the one before by default).
 
+Services and projects: `dcloud delete <service>` deletes a service (its volumes stay; `dcloud service restore <svc_...>` brings it back for
+7 days; take it out of `dcloud.yaml` too, or the next deploy creates it again). `dcloud projects --json` lists the workspace's projects,
+`dcloud project create <name> [--link]` makes one, `dcloud project update <project> --name <new>` renames it, and
+`dcloud project delete <project>` deletes it and everything in it for good. Both deletes answer `CONFIRMATION_REQUIRED` with what goes.
+
 ## 5. Variables, domains, dcloud.yaml
 
 - Variables: `dcloud vars --json` (the environment's) or `dcloud vars --service <service> --json` list names, never values.
@@ -107,7 +112,7 @@ anyone with deploy access can import into an environment.
 
 ## 7. Safety
 
-- Never run a destructive command against production without the person's explicit say-so: `rollback`, `stop`, `scale` down,
+- Never run a destructive command against production without the person's explicit say-so: `delete`, `project delete`, `rollback`, `stop`, `scale` down,
   `vars unset`, `domain remove`, `apply --prune`, `volume restore`, or any `dcloud api DELETE ...`.
 - Use `--env` to work in a non-production environment when you can, e.g. `dcloud env create preview --from production`.
 - Don't change the person's sign-in or keys, and don't work around a `key_access_denied` refusal: the key's access is a choice

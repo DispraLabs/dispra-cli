@@ -38,7 +38,7 @@ func (a *App) link() error {
 			return err
 		}
 		if len(out.Projects) == 0 {
-			return a.refuse("no_projects", "Your workspace has no projects yet: create one on the dashboard ("+defaultApp+"), then run dcloud link.")
+			return a.refuse("no_projects", "Your workspace has no projects yet: create one with dcloud project create <name> --link.")
 		}
 		names := make([]string, len(out.Projects))
 		for i, p := range out.Projects {
