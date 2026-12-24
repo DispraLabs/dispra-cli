@@ -58,6 +58,21 @@ func TestBuckets(t *testing.T) {
 		t.Fatalf("link body %v", b)
 	}
 
+	f.on("PATCH /v1/cloud/buckets/bkt_1/links/svc_1", map[string]any{"svc": "svc_1", "needs_redeploy": true})
+	if code, out, e = f.dcloud(t, "bucket", "edit-link", "uploads", "api", "--var-prefix", "none", "--permission", "read"); code != 0 || !strings.Contains(out+e, "dcloud redeploy api") {
+		t.Fatalf("edit link: %d %q %q", code, out, e)
+	}
+	if b := f.body(t, "PATCH /v1/cloud/buckets/bkt_1/links/svc_1", 0); b["var_prefix"] != "" || b["permission"] != "read" {
+		t.Fatalf("edit link body %v", b)
+	}
+	if code, _, _ := f.dcloud(t, "bucket", "edit-link", "uploads", "api"); code == 0 {
+		t.Fatal("an edit with nothing to change must be refused")
+	}
+	f.on("GET /v1/cloud/buckets/bkt_1/activity", map[string]any{"events": []any{map[string]any{"at": "2026-12-20T10:00:00Z", "action": "bucket.link", "service_name": "api", "actor_name": "Asha"}}})
+	if code, out, e = f.dcloud(t, "bucket", "activity", "uploads"); code != 0 || !strings.Contains(out, "Linked") || !strings.Contains(out, "Asha") {
+		t.Fatalf("activity: %d %q %q", code, out, e)
+	}
+
 	// deleting asks first: refused without --yes when no one can answer
 	f.on("DELETE /v1/cloud/buckets/bkt_1", map[string]any{"bkt": "bkt_1", "status": "emptying"})
 	if code, _, _ := f.dcloud(t, "--json", "bucket", "delete", "uploads"); code == 0 {
