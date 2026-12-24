@@ -388,7 +388,7 @@ func (a *App) bucketKeyRevoke(b bucket, key string) error {
 			return a.refuse("key_not_found", fmt.Sprintf("%s has no active key %q (see dcloud bucket keys %s).", b.Name, key, b.Name))
 		}
 	}
-	if err := a.confirm(fmt.Sprintf("Revoke key %s of %s? Anything using it is refused within a minute.", key, b.Name)); err != nil {
+	if err := a.confirm(fmt.Sprintf("Revoke key %s of %s? Anything using it is refused at once.", key, b.Name)); err != nil {
 		return err
 	}
 	var out map[string]any
