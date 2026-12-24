@@ -143,7 +143,7 @@ func init() {
 		"volumes":      {"volumes", "the environment's volumes", noFlags(cmdVolumes)},
 		"volume":       {strings.TrimPrefix(volumeUsage, "usage: dcloud "), "manage a volume: its size, services and backups", volumeFlags},
 		"buckets":      {"buckets", "the environment's object storage buckets (S3-compatible)", noFlags(cmdBuckets)},
-		"bucket":       {"bucket create <name> --region india|us [--public] | show | public on|off | quota 50Gi|none | delete | keys | key create|revoke | link|edit-link|unlink <service> | usage | activity", "manage a bucket: its files, keys and links to services", bucketFlags},
+		"bucket":       {"bucket create <name> --region india|us [--public] | show | public on|off | quota 50Gi|none | delete | files|file|upload|download|mkdir|rm | keys | key create|revoke | link|edit-link|unlink <service> | usage | activity", "manage a bucket: its files, keys and links to services", bucketFlags},
 		"ips":          {"ips", "the project's static IPs (₹0.000125 a second each while reserved)", noFlags(cmdIPs)},
 		"ip":           {"ip reserve <name> --region india|us [--service s] | show | attach <service> | detach | rename <new> | release", "manage a static IP: a fixed public address a service is reached on and leaves from", ipFlags},
 		"vpcs":         {"vpcs", "the project's VPCs: each environment's default one and custom ones", noFlags(cmdVPCs)},

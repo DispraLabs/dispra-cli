@@ -112,6 +112,8 @@ func cmdBuckets(env Env, _ []string) int {
 const bucketUsage = "usage: dcloud bucket create <name> --region india|us [--public] | show <name> | public <name> on|off | quota <name> <50Gi|none> | delete <name>" +
 	" | keys <name> | key create <name> <key-name> [--permission read|write|admin] [--prefix p/] [--expires 2027-03-31T00:00:00Z] | key revoke <name> <key>" +
 	" | link <name> <service> [--var-prefix UPLOADS_] [--permission read|write] | edit-link <name> <service> [--var-prefix UPLOADS_|none] [--permission read|write]" +
+	" | files <name> [folder/] [--search text] [--limit N] [--page N] [--cursor c] | file <name> <path> | upload <name> <file> [path] [--overwrite]" +
+	" | download <name> <path> [file] [--overwrite] | mkdir <name> <folder> | rm <name> <path>" +
 	" | unlink <name> <service> | usage <name> [--range 24h|7d|30d] | activity <name> [--limit N] [--page N] [--cursor c]"
 
 // bucketFlags: every bucket subcommand.
@@ -123,14 +125,18 @@ func bucketFlags(fs *flag.FlagSet) func(Env, []string) int {
 	expires := fs.String("expires", "", "key create: when the key stops working, RFC 3339")
 	varPrefix := fs.String("var-prefix", "", "link: put in front of every variable the link sets (UPLOADS_ -> UPLOADS_AWS_ENDPOINT_URL_S3); edit-link: the new prefix, or none")
 	rng := fs.String("range", "30d", "usage: 24h, 7d or 30d")
-	pg := pagingFlags(fs, 30, "activity: ")
+	search := fs.String("search", "", "files: only names that start with this")
+	overwrite := fs.Bool("overwrite", false, "upload, download: replace the file that is there")
+	pg := pagingFlags(fs, 30, "files, activity: ")
 	return func(env Env, args []string) int {
 		sub := arg(args, 0)
 		if sub == "key" {
 			sub = "key " + arg(args, 1)
 		}
-		want := map[string]int{"create": 2, "show": 2, "public": 3, "quota": 3, "delete": 2, "keys": 2, "key create": 4, "key revoke": 4, "link": 3, "edit-link": 3, "unlink": 3, "usage": 2, "activity": 2}[sub]
-		if want == 0 || len(args) != want {
+		want := map[string]int{"create": 2, "show": 2, "public": 3, "quota": 3, "delete": 2, "keys": 2, "key create": 4, "key revoke": 4, "link": 3, "edit-link": 3, "unlink": 3, "usage": 2, "activity": 2,
+			"files": 2, "file": 3, "upload": 3, "download": 3, "mkdir": 3, "rm": 3}[sub]
+		more := map[string]int{"files": 1, "upload": 1, "download": 1}[sub] // what may be left out
+		if want == 0 || len(args) < want || len(args) > want+more {
 			return env.P.Refuse(refusal("usage", bucketUsage))
 		}
 		return withTarget(env, func(a *App) error {
@@ -164,6 +170,18 @@ func bucketFlags(fs *flag.FlagSet) func(Env, []string) int {
 				return a.bucketLink(b, args[2], *varPrefix, *perm)
 			case "edit-link":
 				return a.bucketEditLink(b, args[2], *varPrefix, *perm)
+			case "files":
+				return a.bucketFiles(b, arg(args, 2), *search, pg)
+			case "file":
+				return a.bucketFile(b, args[2])
+			case "upload":
+				return a.bucketUpload(b, args[2], arg(args, 3), *overwrite)
+			case "download":
+				return a.bucketDownload(b, args[2], arg(args, 3), *overwrite)
+			case "mkdir":
+				return a.bucketMkdir(b, args[2])
+			case "rm":
+				return a.bucketRm(b, args[2])
 			case "activity":
 				return a.bucketActivity(b, pg)
 			case "unlink":
@@ -477,7 +495,8 @@ func (a *App) bucketUnlink(b bucket, svcName string) error {
 
 // bucketWhat says a bucket's activity entry in words.
 var bucketWhat = map[string]string{"bucket.create": "Created", "bucket.update": "Settings changed", "bucket.link": "Linked", "bucket.link.update": "Link changed", "bucket.unlink": "Unlinked",
-	"bucket.key.create": "Key created", "bucket.key.revoke": "Key revoked", "bucket.group": "Moved to a resource group"}
+	"bucket.key.create": "Key created", "bucket.key.revoke": "Key revoked", "bucket.group": "Moved to a resource group",
+	"bucket.object.delete": "File deleted", "bucket.folder.delete": "Folder deleted"}
 
 func (a *App) bucketActivity(b bucket, pg paging) error {
 	var res struct {
