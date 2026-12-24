@@ -112,7 +112,7 @@ func cmdBuckets(env Env, _ []string) int {
 const bucketUsage = "usage: dcloud bucket create <name> --region india|us [--public] | show <name> | public <name> on|off | quota <name> <50Gi|none> | delete <name>" +
 	" | keys <name> | key create <name> <key-name> [--permission read|write|admin] [--prefix p/] [--expires 2027-03-31T00:00:00Z] | key revoke <name> <key>" +
 	" | link <name> <service> [--var-prefix UPLOADS_] [--permission read|write] | edit-link <name> <service> [--var-prefix UPLOADS_|none] [--permission read|write]" +
-	" | unlink <name> <service> | usage <name> [--range 24h|7d|30d] | activity <name>"
+	" | unlink <name> <service> | usage <name> [--range 24h|7d|30d] | activity <name> [--limit N] [--page N] [--cursor c]"
 
 // bucketFlags: every bucket subcommand.
 func bucketFlags(fs *flag.FlagSet) func(Env, []string) int {
@@ -123,6 +123,7 @@ func bucketFlags(fs *flag.FlagSet) func(Env, []string) int {
 	expires := fs.String("expires", "", "key create: when the key stops working, RFC 3339")
 	varPrefix := fs.String("var-prefix", "", "link: put in front of every variable the link sets (UPLOADS_ -> UPLOADS_AWS_ENDPOINT_URL_S3); edit-link: the new prefix, or none")
 	rng := fs.String("range", "30d", "usage: 24h, 7d or 30d")
+	pg := pagingFlags(fs, 30, "activity: ")
 	return func(env Env, args []string) int {
 		sub := arg(args, 0)
 		if sub == "key" {
@@ -164,7 +165,7 @@ func bucketFlags(fs *flag.FlagSet) func(Env, []string) int {
 			case "edit-link":
 				return a.bucketEditLink(b, args[2], *varPrefix, *perm)
 			case "activity":
-				return a.bucketActivity(b)
+				return a.bucketActivity(b, pg)
 			case "unlink":
 				return a.bucketUnlink(b, args[2])
 			}
@@ -478,7 +479,7 @@ func (a *App) bucketUnlink(b bucket, svcName string) error {
 var bucketWhat = map[string]string{"bucket.create": "Created", "bucket.update": "Settings changed", "bucket.link": "Linked", "bucket.link.update": "Link changed", "bucket.unlink": "Unlinked",
 	"bucket.key.create": "Key created", "bucket.key.revoke": "Key revoked", "bucket.group": "Moved to a resource group"}
 
-func (a *App) bucketActivity(b bucket) error {
+func (a *App) bucketActivity(b bucket, pg paging) error {
 	var res struct {
 		Events []struct {
 			At          string `json:"at"`
@@ -489,7 +490,7 @@ func (a *App) bucketActivity(b bucket) error {
 			GroupName   string `json:"group_name"`
 		} `json:"events"`
 	}
-	return a.listPage("/buckets/"+esc(b.Bkt)+"/activity", &res, func() ([]string, [][]string, string) {
+	return a.listPage("/buckets/"+esc(b.Bkt)+"/activity"+pg.query(nil), &res, func() ([]string, [][]string, string) {
 		rows := [][]string{}
 		for _, e := range res.Events {
 			rows = append(rows, []string{when(e.At), firstNonEmpty(bucketWhat[e.Action], e.Action), dash(firstNonEmpty(e.ServiceName, e.GroupName)), dash(firstNonEmpty(e.ActorName, e.Actor))})
