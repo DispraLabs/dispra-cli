@@ -31,8 +31,10 @@ type bucket struct {
 	StoredBytes int64   `json:"stored_bytes"`
 	ObjectCount int64   `json:"object_count"`
 	Links       []struct {
-		Svc  string `json:"svc"`
-		Name string `json:"name"`
+		Svc        string `json:"svc"`
+		Name       string `json:"name"`
+		VarPrefix  string `json:"var_prefix"`
+		Permission string `json:"permission"`
 	} `json:"links"`
 }
 
@@ -109,23 +111,25 @@ func cmdBuckets(env Env, _ []string) int {
 
 const bucketUsage = "usage: dcloud bucket create <name> --region india|us [--public] | show <name> | public <name> on|off | quota <name> <50Gi|none> | delete <name>" +
 	" | keys <name> | key create <name> <key-name> [--permission read|write|admin] [--prefix p/] [--expires 2027-03-31T00:00:00Z] | key revoke <name> <key>" +
-	" | link <name> <service> [--var-prefix UPLOADS_] [--permission read|write] | unlink <name> <service> | usage <name> [--range 24h|7d|30d]"
+	" | link <name> <service> [--var-prefix UPLOADS_] [--permission read|write] | edit-link <name> <service> [--var-prefix UPLOADS_|none] [--permission read|write]" +
+	" | unlink <name> <service> | usage <name> [--range 24h|7d|30d] | activity <name> [--limit N] [--page N] [--cursor c]"
 
 // bucketFlags: every bucket subcommand.
 func bucketFlags(fs *flag.FlagSet) func(Env, []string) int {
 	region := fs.String("region", "", "create (required): india (Bangalore) or us (New Jersey)")
 	public := fs.Bool("public", false, "create: anyone with the address can download its files")
-	perm := fs.String("permission", "", "key create: read, write (default) or admin; link: read or write (default)")
+	perm := fs.String("permission", "", "key create: read, write (default) or admin; link: read or write (default); edit-link: read or write")
 	prefix := fs.String("prefix", "", "key create: the key reaches only object keys under this prefix")
 	expires := fs.String("expires", "", "key create: when the key stops working, RFC 3339")
-	varPrefix := fs.String("var-prefix", "", "link: put in front of every variable the link sets (UPLOADS_ -> UPLOADS_AWS_ENDPOINT_URL_S3)")
+	varPrefix := fs.String("var-prefix", "", "link: put in front of every variable the link sets (UPLOADS_ -> UPLOADS_AWS_ENDPOINT_URL_S3); edit-link: the new prefix, or none")
 	rng := fs.String("range", "30d", "usage: 24h, 7d or 30d")
+	pg := pagingFlags(fs, 30, "activity: ")
 	return func(env Env, args []string) int {
 		sub := arg(args, 0)
 		if sub == "key" {
 			sub = "key " + arg(args, 1)
 		}
-		want := map[string]int{"create": 2, "show": 2, "public": 3, "quota": 3, "delete": 2, "keys": 2, "key create": 4, "key revoke": 4, "link": 3, "unlink": 3, "usage": 2}[sub]
+		want := map[string]int{"create": 2, "show": 2, "public": 3, "quota": 3, "delete": 2, "keys": 2, "key create": 4, "key revoke": 4, "link": 3, "edit-link": 3, "unlink": 3, "usage": 2, "activity": 2}[sub]
 		if want == 0 || len(args) != want {
 			return env.P.Refuse(refusal("usage", bucketUsage))
 		}
@@ -158,6 +162,10 @@ func bucketFlags(fs *flag.FlagSet) func(Env, []string) int {
 				return a.bucketKeyRevoke(b, args[3])
 			case "link":
 				return a.bucketLink(b, args[2], *varPrefix, *perm)
+			case "edit-link":
+				return a.bucketEditLink(b, args[2], *varPrefix, *perm)
+			case "activity":
+				return a.bucketActivity(b, pg)
 			case "unlink":
 				return a.bucketUnlink(b, args[2])
 			}
@@ -410,6 +418,43 @@ func (a *App) bucketLink(b bucket, svcName, varPrefix, perm string) error {
 	return nil
 }
 
+// bucketEditLink changes what a link's key may do, at once, and the prefix of its variables, which the service sees at its next deployment.
+func (a *App) bucketEditLink(b bucket, svcName, varPrefix, perm string) error {
+	if varPrefix == "" && perm == "" {
+		return a.refuse("nothing_to_change", "Say what to change: --permission read|write, --var-prefix UPLOADS_, or --var-prefix none.")
+	}
+	if perm != "" && perm != "read" && perm != "write" {
+		return a.refuse("invalid_permission", "A link's key is read or write.")
+	}
+	svc, err := a.service(svcName)
+	if err != nil {
+		return err
+	}
+	body := map[string]any{}
+	if perm != "" {
+		body["permission"] = perm
+	}
+	if varPrefix == "none" {
+		body["var_prefix"] = ""
+	} else if varPrefix != "" {
+		body["var_prefix"] = varPrefix
+	}
+	raw := map[string]any{}
+	if err := a.do("PATCH", "/buckets/"+esc(b.Bkt)+"/links/"+esc(svc.Svc), body, &raw); err != nil {
+		return err
+	}
+	if a.JSON {
+		a.P.Result(raw)
+		return nil
+	}
+	if redeploy, _ := raw["needs_redeploy"].(bool); redeploy {
+		a.done("Changed the link of %s to %s: its variables have their new names at the next deployment.\n> Deploy it now: dcloud redeploy %s", b.Name, svc.Name, svc.Name)
+	} else {
+		a.done("Changed the link of %s to %s.", b.Name, svc.Name)
+	}
+	return nil
+}
+
 func (a *App) bucketUnlink(b bucket, svcName string) error {
 	svc, err := a.service(svcName)
 	if err != nil {
@@ -428,6 +473,30 @@ func (a *App) bucketUnlink(b bucket, svcName string) error {
 		a.done("Unlinked %s from %s.\n> Redeploy it to drop the variables: dcloud redeploy %s", b.Name, svc.Name, svc.Name)
 	}
 	return nil
+}
+
+// bucketWhat says a bucket's activity entry in words.
+var bucketWhat = map[string]string{"bucket.create": "Created", "bucket.update": "Settings changed", "bucket.link": "Linked", "bucket.link.update": "Link changed", "bucket.unlink": "Unlinked",
+	"bucket.key.create": "Key created", "bucket.key.revoke": "Key revoked", "bucket.group": "Moved to a resource group"}
+
+func (a *App) bucketActivity(b bucket, pg paging) error {
+	var res struct {
+		Events []struct {
+			At          string `json:"at"`
+			Action      string `json:"action"`
+			Actor       string `json:"actor"`
+			ActorName   string `json:"actor_name"`
+			ServiceName string `json:"service_name"`
+			GroupName   string `json:"group_name"`
+		} `json:"events"`
+	}
+	return a.listPage("/buckets/"+esc(b.Bkt)+"/activity"+pg.query(nil), &res, func() ([]string, [][]string, string) {
+		rows := [][]string{}
+		for _, e := range res.Events {
+			rows = append(rows, []string{when(e.At), firstNonEmpty(bucketWhat[e.Action], e.Action), dash(firstNonEmpty(e.ServiceName, e.GroupName)), dash(firstNonEmpty(e.ActorName, e.Actor))})
+		}
+		return []string{"AT", "WHAT", "WHERE", "BY"}, rows, "Nothing happened yet."
+	})
 }
 
 func (a *App) bucketUsage(b bucket, rng string) error {
