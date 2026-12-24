@@ -157,12 +157,13 @@ func (a *App) envDelete(name string) error {
 	var pv struct {
 		Services []named `json:"services"`
 		Volumes  []named `json:"volumes"`
+		Buckets  []named `json:"buckets"`
 		Domains  []named `json:"domains"`
 	}
 	if err := a.get("/environments/"+esc(e.Env)+"/delete-preview", &pv); err != nil {
 		return err
 	}
-	if err := a.confirmGone("environment", e.Name, e.Env, []gone{{"services", pv.Services}, {"volumes with their backups", pv.Volumes}, {"custom domains", pv.Domains}}); err != nil {
+	if err := a.confirmGone("environment", e.Name, e.Env, []gone{{"services", pv.Services}, {"volumes with their backups", pv.Volumes}, {"buckets with their files", pv.Buckets}, {"custom domains", pv.Domains}}); err != nil {
 		return err
 	}
 	var res map[string]any

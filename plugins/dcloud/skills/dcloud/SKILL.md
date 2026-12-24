@@ -107,7 +107,7 @@ Everything else the dashboard does has a command too:
 - Another service's address in a variable: reference its endpoint by name, `{{ db.$URL.private }}` for the URL, or `.$HOST`,
   `.$PORT`, `.$PROTOCOL` for a part. `dcloud domains --json` shows each endpoint's `label`; `dcloud domain rename <service>
   <name> <new-name>` renames one and rewrites its references. Put such values in single quotes so the shell keeps `$URL`.
-- `dcloud.yaml` describes an environment (services, variables, addresses, domains, volumes). `dcloud config validate` checks the file,
+- `dcloud.yaml` describes an environment (services, variables, addresses, domains, volumes, buckets and their links, networks). `dcloud config validate` checks the file,
   `dcloud init --json --project <project> --env <name> [--name web] [--port 3000]` writes a first one for a repository that has none, and `dcloud config export`
   writes the current environment as one. `dcloud deploy` applies it and deploys; `dcloud plan --json` only shows the changes, and
   `dcloud apply` only applies them. `apply --prune` also deletes what the file leaves out: read its plan first.

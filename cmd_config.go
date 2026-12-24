@@ -236,7 +236,7 @@ func (a *App) showPlan(p configPlan) {
 	}
 	n := map[string]int{}
 	for _, c := range p.Changes {
-		sign := map[string]string{"create": "+", "add": "+", "attach": "+", "delete": "-"}[c.Action]
+		sign := map[string]string{"create": "+", "add": "+", "attach": "+", "link": "+", "unlink": "-", "delete": "-"}[c.Action]
 		if sign == "" {
 			sign = "~"
 		}
