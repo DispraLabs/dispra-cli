@@ -39,7 +39,7 @@ func configFlags(mode string) func(*flag.FlagSet) func(Env, []string) int {
 		file := fs.String("f", "", "the dcloud.yaml to read (default: the one here or in a folder above)")
 		var prune, noDeploy *bool
 		if mode != "config" {
-			prune = fs.Bool("prune", false, "also delete what the file leaves out (services, groups, variables, addresses, domains, regions; never volumes)")
+			prune = fs.Bool("prune", false, "also delete what the file leaves out (services, resource groups, variables, addresses, domains, regions; never volumes)")
 		}
 		if mode == "apply" {
 			noDeploy = fs.Bool("no-deploy", false, "apply without deploying the services it changes")

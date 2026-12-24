@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// Groups are the sections an environment's services, volumes and buckets are sorted into on the dashboard.
+// Resource groups are the sections an environment's services, volumes and buckets are sorted into on the dashboard.
 
 type group struct {
 	Grp  string `json:"grp"`
@@ -33,7 +33,7 @@ func (a *App) groupByName(name string) (group, error) {
 		}
 		names = append(names, g.Name)
 	}
-	return group{}, a.refuse("group_not_found", fmt.Sprintf("No group %q in %s (it has: %s).", name, a.envNm, dash(strings.Join(names, ", "))))
+	return group{}, a.refuse("group_not_found", fmt.Sprintf("No resource group %q in %s (it has: %s).", name, a.envNm, dash(strings.Join(names, ", "))))
 }
 
 func cmdGroups(env Env, _ []string) int {
@@ -47,14 +47,14 @@ func cmdGroups(env Env, _ []string) int {
 			return nil
 		}
 		if len(gs) == 0 {
-			a.say("%s has no groups.\n> Make one: dcloud group create <name>", a.envNm)
+			a.say("%s has no resource groups.\n> Make one: dcloud group create <name>", a.envNm)
 			return nil
 		}
 		rows := [][]string{}
 		for _, g := range gs {
 			rows = append(rows, []string{g.Name, g.Grp})
 		}
-		a.table([]string{"GROUP", "ID"}, rows)
+		a.table([]string{"RESOURCE GROUP", "ID"}, rows)
 		return nil
 	})
 }
@@ -76,7 +76,7 @@ func groupFlags(fs *flag.FlagSet) func(Env, []string) int {
 				if err := a.do("POST", path, map[string]any{"name": args[1]}, &res); err != nil {
 					return err
 				}
-				return a.result(res, "Created the group %s.\n> Put a service in it: dcloud group move <service> %q", args[1], args[1])
+				return a.result(res, "Created the resource group %s.\n> Put a service in it: dcloud group move <service> %q", args[1], args[1])
 			case "move":
 				return a.groupMove(args[1], args[2], *vol, *bkt)
 			}
@@ -93,7 +93,7 @@ func groupFlags(fs *flag.FlagSet) func(Env, []string) int {
 			if err := a.do("DELETE", path+"/"+esc(g.Grp), nil, &res); err != nil {
 				return err
 			}
-			return a.result(res, "Deleted the group %s. What was in it is still there, in no group.", g.Name)
+			return a.result(res, "Deleted the resource group %s. What was in it is still there, in no group.", g.Name)
 		})
 	}
 }

@@ -356,7 +356,7 @@ func (a *App) showListing(l listingDetail) {
 	for _, s := range l.Creates.Services {
 		extra := []string{}
 		if s.Group != "" {
-			extra = append(extra, "group "+s.Group)
+			extra = append(extra, "resource group "+s.Group)
 		}
 		if len(s.Ports) > 0 {
 			ps := []string{}
@@ -375,7 +375,7 @@ func (a *App) showListing(l listingDetail) {
 		rows = append(rows, out.Field{Name: "  volume", Value: fmt.Sprintf("%s (%s, created empty)", v.Name, human(v.Size))})
 	}
 	for _, g := range l.Creates.Groups {
-		rows = append(rows, out.Field{Name: "  group", Value: g})
+		rows = append(rows, out.Field{Name: "  resource group", Value: g})
 	}
 	fmt.Fprint(w, look.Card("", rows))
 	if len(l.Creates.VariablesToSet) > 0 {
@@ -633,9 +633,9 @@ func (a *App) showImportPlan(p importPlan) {
 	}
 	for _, g := range p.Groups {
 		if g.Merged {
-			fmt.Fprintf(w, "~ group %s (merged into your existing group)\n", g.Name)
+			fmt.Fprintf(w, "~ resource group %s (merged into your existing one)\n", g.Name)
 		} else {
-			fmt.Fprintf(w, "+ group %s\n", g.Name)
+			fmt.Fprintf(w, "+ resource group %s\n", g.Name)
 		}
 	}
 	for _, v := range p.SharedVariables {

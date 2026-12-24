@@ -90,7 +90,7 @@ Everything else the dashboard does has a command too:
 - Volumes: `dcloud volume show|update|attach|detach|backups|backup|restore|delete|undelete`.
 - Webhooks: `dcloud webhooks`, `dcloud webhook create|update|delete|test|deliveries`. `dcloud webhook secret --reveal` prints a secret: only
   when the person asks. Calls made with developer keys: `dcloud calls --filter errors`.
-- Groups (the dashboard's sections): `dcloud groups`, `dcloud group create|rename|delete|move`.
+- Resource groups (the dashboard's sections): `dcloud groups`, `dcloud group create|rename|delete|move`.
 
 ## 5. Variables, domains, dcloud.yaml
 
@@ -119,13 +119,13 @@ Everything else the dashboard does has a command too:
 
 ## 6. Start from a template
 
-The Marketplace (https://dispralabs.com/cloud/templates) has ready-made sets of services, volumes, groups and variables that
+The Marketplace (https://dispralabs.com/cloud/templates) has ready-made sets of services, volumes, resource groups and variables that
 anyone with deploy access can import into an environment.
 
 1. `dcloud templates <search words> --json` (or `--tag <tag>`) lists them; `dcloud template <slug> --json` shows what one
    creates and the variables you'll need to set; `dcloud template <slug> --docs` lists its docs, `--docs <path>` prints one.
 2. `dcloud import <slug> --json` answers the plan with `code: CONFIRMATION_REQUIRED` (exit 2): the services and volumes it
-   creates (a taken name gets `-2`, `-3`...), groups merged into existing ones, shared variables it keeps, variables that need
+   creates (a taken name gets `-2`, `-3`...), resource groups merged into existing ones, shared variables it keeps, variables that need
    values (`needs_values`), and warnings. Show it to the person and ask for those values; after they agree, run
    `dcloud import <slug> --yes --wait --json --set <service>.NAME=value` (one `--set` per value, `NAME=value` for a shared
    variable), which imports and follows every deployment until it is live or failed. A `code: IMPORT_REFUSED` answer says why it can't be imported.
