@@ -5,6 +5,8 @@ import (
 	"flag"
 	"fmt"
 	"net/url"
+	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -64,6 +66,33 @@ type ownerName struct {
 
 func (o ownerName) String() string { return o.Owner + "." + o.Name }
 
+// neededValue is a variable the template asks for: its owner as the environment names it, and key ("owner/NAME", the template's own names),
+// under which its value is sent.
+type neededValue struct {
+	Key string `json:"key"`
+	ownerName
+}
+
+func (n neededValue) String() string {
+	if n.Owner == "project" {
+		return n.Name
+	}
+	return n.ownerName.String()
+}
+
+// setFlag is --set <service>.NAME=value (NAME=value for a shared variable), once per value.
+type setFlag map[string]string
+
+func (s setFlag) String() string { return "" }
+func (s setFlag) Set(v string) error {
+	name, value, ok := strings.Cut(v, "=")
+	if !ok || name == "" {
+		return fmt.Errorf("write it as <service>.NAME=value, or NAME=value for a shared variable")
+	}
+	s[strings.TrimPrefix(name, "project.")] = value
+	return nil
+}
+
 // notice is a warning or refusal of an import plan: {code, message} (a bare string is read as the message).
 type notice struct {
 	Code    string `json:"code"`
@@ -104,10 +133,10 @@ type importPlan struct {
 		Name         string `json:"name"`
 		KeptExisting bool   `json:"kept_existing"`
 	} `json:"shared_variables"`
-	NeedsValues []ownerName `json:"needs_values"`
-	Warnings    []notice    `json:"warnings"`
-	Refusals    []notice    `json:"refusals"`
-	Import      string      `json:"import"`
+	NeedsValues []neededValue `json:"needs_values"`
+	Warnings    []notice      `json:"warnings"`
+	Refusals    []notice      `json:"refusals"`
+	Import      string        `json:"import"`
 	Created     struct {
 		Services []struct {
 			Name string `json:"name"`
@@ -365,19 +394,59 @@ func (a *App) showListing(l listingDetail) {
 	a.say("> Import it into an environment: dcloud import %s", l.Slug)
 }
 
-// importFlags: dcloud import <slug> previews the import into the environment, asks, imports, and with --wait follows every deployment.
+// importFlags: dcloud import <slug> previews the import into the environment, asks for the values the template needs, asks, imports, and with --wait follows every deployment.
 func importFlags(fs *flag.FlagSet) func(Env, []string) int {
 	wait := fs.Bool("wait", false, "wait until every imported service's deployment ends (exit 1 if one fails)")
+	set := setFlag{}
+	fs.Var(set, "set", "a value the template asks for, `<service>.NAME=value` (NAME=value for a shared variable); repeat it for more")
 	return func(env Env, args []string) int {
 		slug := arg(args, 0)
 		if slug == "" || len(args) > 1 {
-			return env.P.Refuse(refusal("usage", "usage: dcloud import <slug> [--yes] [--wait]"))
+			return env.P.Refuse(refusal("usage", "usage: dcloud import <slug> [--set <service>.NAME=value]... [--yes] [--wait]"))
 		}
-		return withTarget(env, func(a *App) error { return a.importTemplate(slug, *wait) })
+		return withTarget(env, func(a *App) error { return a.importTemplate(slug, set, *wait) })
 	}
 }
 
-func (a *App) importTemplate(slug string, wait bool) error {
+// takeValues matches what --set gave with the variables the template asks for: the values to send, by key, and what is still missing.
+func takeValues(needs []neededValue, set setFlag) (values map[string]string, missing []neededValue, unknown []string) {
+	values, used := map[string]string{}, map[string]bool{}
+	for _, n := range needs {
+		found := false
+		for _, name := range []string{n.String(), strings.Replace(n.Key, "/", ".", 1)} { // web-2.NAME, or the template's own web.NAME
+			if v, ok := set[name]; ok && !found {
+				values[n.Key], used[name], found = v, true, true
+			}
+		}
+		if !found {
+			missing = append(missing, n)
+		}
+	}
+	for name := range set {
+		if !used[name] {
+			unknown = append(unknown, name)
+		}
+	}
+	sort.Strings(unknown)
+	return values, missing, unknown
+}
+
+// askValues asks a person for each missing value; Enter leaves one for later.
+func (a *App) askValues(values map[string]string, missing []neededValue) (left []neededValue) {
+	a.say("The template needs these values. Press Enter to leave one for later: its service is then created but not deployed.")
+	for _, n := range missing {
+		a.P.Ask("Value of "+n.String()+":", "")
+		line, _ := a.input().ReadString('\n')
+		if v := strings.TrimRight(line, "\r\n"); v != "" {
+			values[n.Key] = v
+		} else {
+			left = append(left, n)
+		}
+	}
+	return left
+}
+
+func (a *App) importTemplate(slug string, set setFlag, wait bool) error {
 	path := "/environments/" + esc(a.env) + "/template-imports"
 	body := map[string]any{"template": slug}
 	var raw json.RawMessage
@@ -398,19 +467,47 @@ func (a *App) importTemplate(slug string, wait bool) error {
 		return fail(a.P.Refuse(out.Refusal{Status: "refused", Code: "import_refused", Extra: map[string]any{"plan": plan},
 			Message: fmt.Sprintf("%s can't be imported into %s: %s. Nothing changed.", title, a.envNm, strings.Join(msgs, "; "))}))
 	}
-	question := fmt.Sprintf("Import %s into %s? It creates %d services and deploys them.", title, a.envNm, len(p.Services))
+	values, missing, unknown := takeValues(p.NeedsValues, set)
+	if len(unknown) > 0 {
+		names := []string{}
+		for _, n := range p.NeedsValues {
+			names = append(names, n.String())
+		}
+		return fail(a.P.Refuse(refusal("unknown_value", fmt.Sprintf("%s doesn't ask for %s. It asks for: %s. Nothing changed.", title, strings.Join(unknown, ", "), firstNonEmpty(strings.Join(names, ", "), "nothing")))))
+	}
+	ask := func() string {
+		s := fmt.Sprintf("Import %s into %s? It creates %d services and deploys them.", title, a.envNm, len(p.Services))
+		if len(missing) > 0 {
+			names := []string{}
+			for _, n := range missing {
+				names = append(names, n.String())
+			}
+			s = fmt.Sprintf("Import %s into %s? It creates %d services and deploys those that don't wait for a value (%s).", title, a.envNm, len(p.Services), strings.Join(names, ", "))
+		}
+		return s
+	}
+	how := " Review the plan and run again with --yes."
+	if len(missing) > 0 {
+		how = " Review the plan and run again with --yes and --set <service>.NAME=value for each value it needs."
+	}
 	if !a.Yes && (a.JSON || a.AgentMode) { // one refusal that carries the plan to review
 		if !a.JSON {
 			a.showImportPlan(p)
 		}
 		return fail(a.P.Refuse(out.Refusal{Status: "action_required", Code: "confirmation_required", Action: "confirm",
-			Message: question + " Review the plan and run again with --yes.", Extra: map[string]any{"plan": plan}}))
+			Message: ask() + how, Extra: map[string]any{"plan": plan}}))
 	}
 	if !a.JSON {
 		a.showImportPlan(p)
 	}
-	if err := a.confirm(question); err != nil {
+	if len(missing) > 0 && !a.Yes {
+		missing = a.askValues(values, missing)
+	}
+	if err := a.confirm(ask()); err != nil {
 		return err
+	}
+	if len(values) > 0 {
+		body["values"] = values
 	}
 	raw = nil
 	if err := a.do("POST", path, body, &raw); err != nil {
@@ -431,12 +528,17 @@ func (a *App) importTemplate(slug string, wait bool) error {
 			a.P.Warn(x.Message)
 		}
 		if len(r.NeedsValues) > 0 {
-			a.say("Set these variables, then redeploy the service:")
+			a.say("Set these variables, then deploy the services that wait for them:")
 			for _, v := range r.NeedsValues {
 				if v.Owner == "project" {
 					a.say("> dcloud vars set %s=...", v.Name)
 				} else {
 					a.say("> dcloud vars set %s=... --service %s", v.Name, v.Owner)
+				}
+			}
+			for _, s := range r.Created.Services {
+				if !slices.ContainsFunc(r.Deployments, func(d depRef) bool { return d.Svc == s.Svc }) {
+					a.say("> dcloud deploy %s", s.Name)
 				}
 			}
 		}
@@ -548,7 +650,7 @@ func (a *App) showImportPlan(p importPlan) {
 		for _, v := range p.NeedsValues {
 			names = append(names, v.String())
 		}
-		fmt.Fprintf(w, "Needs a value after the import: %s\n", strings.Join(names, ", "))
+		fmt.Fprintf(w, "Needs values: %s\n", strings.Join(names, ", "))
 	}
 	for _, x := range p.Warnings {
 		fmt.Fprintf(w, "warning: %s\n", x.Message)

@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -78,7 +79,7 @@ func importPlanFixture() map[string]any {
 		"volumes":          []any{map[string]any{"from": "data", "name": "data", "renamed": false}},
 		"groups":           []any{map[string]any{"name": "Uptime", "merged": true}},
 		"shared_variables": []any{map[string]any{"name": "REGION", "kept_existing": true}},
-		"needs_values":     []any{map[string]any{"owner": "web", "name": "SMTP_PASSWORD"}},
+		"needs_values":     []any{map[string]any{"key": "web/SMTP_PASSWORD", "owner": "web", "name": "SMTP_PASSWORD"}},
 		"warnings":         []any{map[string]any{"code": "region", "message": "web runs in your project's region"}},
 		"refusals":         []any{}}
 }
@@ -136,6 +137,69 @@ func TestImportAsksThenImports(t *testing.T) {
 	code, out, _ = f.dcloud(t, "--json", "--yes", "import", "uptime-kit", "--wait")
 	if code != 1 || !strings.Contains(out, `"status":"failed"`) || !strings.Contains(out, `"BUILD_FAILED"`) {
 		t.Errorf("failed deploy: exit %d %q", code, out)
+	}
+}
+
+// importFake answers an import as cloud-core does: a service whose value is missing is created and not deployed.
+func importFake(f *fakeAPI) {
+	f.on("POST /v1/cloud/environments/env_1/template-imports/preview", importPlanFixture())
+	f.on("POST /v1/cloud/environments/env_1/template-imports", func(*http.Request) (int, any) {
+		f.mu.Lock()
+		all := f.bodies["POST /v1/cloud/environments/env_1/template-imports"]
+		f.mu.Unlock()
+		in, _ := all[len(all)-1].(map[string]any)
+		values, _ := in["values"].(map[string]any)
+		res := importPlanFixture()
+		res["import"] = "imp_1"
+		res["created"] = map[string]any{"services": []any{map[string]any{"name": "api-2", "svc": "svc_8"}, map[string]any{"name": "web", "svc": "svc_9"}}}
+		deps := []any{map[string]any{"svc": "svc_8", "dep": "dep_8"}}
+		if values["web/SMTP_PASSWORD"] != nil {
+			deps, res["needs_values"] = append(deps, map[string]any{"svc": "svc_9", "dep": "dep_9"}), []any{}
+		}
+		res["deployments"] = deps
+		return 200, res
+	})
+}
+
+func TestImportValues(t *testing.T) {
+	const run = "POST /v1/cloud/environments/env_1/template-imports"
+	sent := func(f *fakeAPI) any {
+		t.Helper()
+		b := f.body(t, run, 0)
+		return b["values"]
+	}
+	want := map[string]any{"web/SMTP_PASSWORD": "a=b c"}
+
+	f := newFakeAPI(t)
+	importFake(f)
+	code, out, e := f.dcloud(t, "--json", "--yes", "import", "uptime-kit", "--set", "web.SMTP_PASSWORD=a=b c")
+	if code != 0 || !reflect.DeepEqual(sent(f), want) || strings.Contains(out+e, "a=b c") {
+		t.Fatalf("--set: exit %d values %v out %q err %q", code, sent(f), out, e)
+	}
+
+	// a name the template doesn't ask for: nothing is imported
+	f = newFakeAPI(t)
+	importFake(f)
+	code, _, e = f.dcloud(t, "--yes", "import", "uptime-kit", "--set", "web.OTHER=x")
+	if code != 1 || !strings.Contains(e, "web.OTHER") || !strings.Contains(e, "web.SMTP_PASSWORD") || len(f.called(run+"?")) != 0 {
+		t.Fatalf("unknown --set: exit %d err %q", code, e)
+	}
+
+	// a person is asked for it before the import
+	p := newPerson(t, newFakeAPI(t))
+	importFake(p.f)
+	code, out, e = p.dcloud(true, "a=b c\ny\n", "import", "uptime-kit")
+	if code != 0 || !strings.Contains(e, "Value of web.SMTP_PASSWORD") || !reflect.DeepEqual(sent(p.f), want) || strings.Contains(out+e, "vars set") {
+		t.Fatalf("asked: exit %d values %v out %q err %q", code, sent(p.f), out, e)
+	}
+
+	// Enter leaves it for later: the service is created, not deployed, and the next steps say how to
+	p = newPerson(t, newFakeAPI(t))
+	importFake(p.f)
+	code, out, e = p.dcloud(true, "\ny\n", "import", "uptime-kit")
+	if code != 0 || sent(p.f) != nil || !strings.Contains(e, "wait for a value (web.SMTP_PASSWORD)") || !strings.Contains(e, "dcloud vars set SMTP_PASSWORD=... --service web") ||
+		!strings.Contains(e, "dcloud deploy web") || strings.Contains(e, "dcloud deploy api-2") {
+		t.Fatalf("left for later: exit %d out %q err %q", code, out, e)
 	}
 }
 

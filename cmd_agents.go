@@ -191,7 +191,8 @@ Variables, domains and dcloud.yaml:
   repository yet. Show the person the ` + "`action_url`" + `; once they have connected it, run the same command again. ` + "`dcloud github connect owner/repo --json`" + `
   does the same for one repository.
 - Templates: ` + "`dcloud templates <words> --json`" + ` searches the Marketplace, ` + "`dcloud template <slug> --json`" + ` reads one, and
-  ` + "`dcloud import <slug> --json`" + ` answers the import plan (exit 2): show it to the person, add ` + "`--yes`" + ` once they approve.
+  ` + "`dcloud import <slug> --json`" + ` answers the import plan (exit 2): show it to the person, add ` + "`--yes`" + ` once they approve,
+  with ` + "`--set <service>.NAME=value`" + ` for each of the plan's ` + "`needs_values`" + ` (a service that misses one is created but not deployed).
 
 Safety: never run destructive commands on production without the person's say-so: ` + "`delete`" + `, ` + "`project delete`" + `, ` + "`rollback`" + `, ` + "`stop`" + `, ` + "`scale`" + ` down,
 ` + "`vars unset`" + `, ` + "`domain remove`" + `, ` + "`apply --prune`" + `, or deleting anything (` + "`dcloud api DELETE ...`" + `).

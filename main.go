@@ -150,7 +150,7 @@ func init() {
 		"github":       {"github | github connect [owner/repo] [--no-browser]", "the GitHub repositories Dispra can deploy, or connect one through the browser", githubFlags},
 		"templates":    {"templates [search words] [--tag t]", "search the template Marketplace", templatesFlags},
 		"template":     {"template <slug> [--docs [path]]", "a Marketplace template: what it creates, the variables to set, its docs", templateFlags},
-		"import":       {"import <slug> [--wait]", "import a template into the environment (shows the preview, then asks)", importFlags},
+		"import":       {"import <slug> [--set <service>.NAME=value]... [--wait]", "import a template into the environment (shows the preview, asks for the values it needs, then asks)", importFlags},
 		"imports":      {"imports", "the environment's past template imports", noFlags(cmdImports)},
 		"agents":       {"agents [--print] [--claude]", "write the instructions AI agents read (AGENTS.md, CLAUDE.md)", agentsFlags},
 		"api":          {"api METHOD /v1/cloud/... [--data JSON]", "call any developer API route with this sign-in", apiFlags},
