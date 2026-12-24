@@ -22,7 +22,11 @@ type volume struct {
 		IntervalS int  `json:"interval_s"`
 		Retention int  `json:"retention"`
 	} `json:"backup_policy"`
-	Attachments []struct {
+	// The backups that can be restored, and what they take in the backup storage: the size they are billed on (null until measured).
+	BackupCount      int     `json:"backup_count"`
+	BackupBytes      *int64  `json:"backup_bytes"`
+	BackupMeasuredAt *string `json:"backup_measured_at"`
+	Attachments      []struct {
 		Svc       string `json:"svc"`
 		Name      string `json:"name"`
 		MountPath string `json:"mount_path"`
@@ -82,9 +86,9 @@ func cmdVolumes(env Env, _ []string) int {
 			for _, x := range v.Attachments {
 				att = append(att, firstNonEmpty(x.Name, x.Svc)+":"+x.MountPath)
 			}
-			rows = append(rows, []string{v.Name, human(v.SizeBytes), human(v.UsedBytes), dash(v.State), dash(strings.Join(att, ", ")), v.Vol})
+			rows = append(rows, []string{v.Name, human(v.SizeBytes), human(v.UsedBytes), backupsUse(v), dash(v.State), dash(strings.Join(att, ", ")), v.Vol})
 		}
-		a.table([]string{"VOLUME", "SIZE", "USED", "STATE", "ATTACHED", "ID"}, rows)
+		a.table([]string{"VOLUME", "SIZE", "USED", "BACKUPS", "STATE", "ATTACHED", "ID"}, rows)
 		return nil
 	})
 }
@@ -203,6 +207,14 @@ func every(seconds int) string {
 	return "every " + strings.TrimSuffix(strings.TrimSuffix((time.Duration(seconds)*time.Second).String(), "0s"), "0m")
 }
 
+// backupsUse is what a volume's backups take, "-" before the first one is measured.
+func backupsUse(v volume) string {
+	if v.BackupBytes == nil {
+		return "-"
+	}
+	return human(*v.BackupBytes)
+}
+
 func (a *App) volumeCard(v volume) {
 	uses := []string{}
 	for _, x := range v.Attachments {
@@ -211,6 +223,9 @@ func (a *App) volumeCard(v volume) {
 	backups := "off"
 	if p := v.BackupPolicy; p.Enabled {
 		backups = fmt.Sprintf("%s, the last %d kept", every(p.IntervalS), p.Retention)
+	}
+	if v.BackupBytes != nil {
+		backups += fmt.Sprintf("; %d use %s", v.BackupCount, human(*v.BackupBytes))
 	}
 	a.card(v.Name, out.Field{Name: "ID", Value: v.Vol}, out.Field{Name: "State", Value: v.State}, out.Field{Name: "Region", Value: where(v.City, v.Region)},
 		out.Field{Name: "Size", Value: human(v.SizeBytes) + ", " + human(v.UsedBytes) + " used"}, out.Field{Name: "Attached", Value: dash(strings.Join(uses, ", "))}, out.Field{Name: "Backups", Value: backups})

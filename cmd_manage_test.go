@@ -74,7 +74,8 @@ func TestRegions(t *testing.T) {
 func TestVolumeManage(t *testing.T) {
 	f := newFakeAPI(t)
 	att := map[string]any{"svc": "svc_1", "name": "api", "mount_path": "/data"}
-	vol := map[string]any{"vol": "vol_1", "name": "data", "size_bytes": 10 << 30, "state": "ready", "attachments": []any{att}, "backup_policy": map[string]any{"enabled": true, "interval_s": 86400, "retention": 7}}
+	vol := map[string]any{"vol": "vol_1", "name": "data", "size_bytes": 10 << 30, "state": "ready", "attachments": []any{att}, "backup_policy": map[string]any{"enabled": true, "interval_s": 86400, "retention": 7},
+		"backup_count": 7, "backup_bytes": 3 << 20}
 	f.on("GET /v1/cloud/environments/env_1/volumes", map[string]any{"volumes": []any{vol}})
 	f.on("PATCH /v1/cloud/volumes/vol_1", vol)
 	f.on("DELETE /v1/cloud/volumes/vol_1/attachments/svc_1", map[string]any{"needs_redeploy": true})
@@ -82,7 +83,7 @@ func TestVolumeManage(t *testing.T) {
 	f.on("POST /v1/cloud/volumes/vol_1/undelete", vol)
 	f.on("GET /v1/cloud/volumes/vol_1/backups", map[string]any{"backups": []any{map[string]any{"bkp": "bkp_1", "state": "complete", "kind": "scheduled", "size_bytes": 1 << 20, "taken_at": nil, "created_at": "2026-12-20T10:00:00Z"}}})
 	f.on("POST /v1/cloud/services/svc_1/restore", map[string]any{"status": "restoring"})
-	if code, o, e := f.dcloud(t, "volume", "show", "data"); code != 0 || !strings.Contains(o+e, "every day, the last 7 kept") {
+	if code, o, e := f.dcloud(t, "volume", "show", "data"); code != 0 || !strings.Contains(o+e, "every day, the last 7 kept; 7 use ") {
 		t.Fatalf("show: %d %s %s", code, o, e)
 	}
 	if code, _, e := f.dcloud(t, "volume", "update", "data", "--size", "5Gi", "--shrink", "--backup-every", "6h", "--keep", "14", "--backups", "on"); code != 0 {
