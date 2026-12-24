@@ -64,7 +64,7 @@ func TestRegions(t *testing.T) {
 	if code, _, e := f.dcloud(t, "--yes", "region", "remove", "api", "india"); code != 0 || len(f.called("DELETE")) != 1 {
 		t.Fatalf("remove: %d %s", code, e)
 	}
-	for _, bad := range [][]string{{"add", "api", "mars"}, {"set", "api", "us"}, {"add", "api", "us", "--replicas", "11"}} {
+	for _, bad := range [][]string{{"add", "api", "mars"}, {"set", "api", "us"}, {"add", "api", "us", "--replicas", "101"}} {
 		if code, _, _ := f.dcloud(t, append([]string{"region"}, bad...)...); code == 0 {
 			t.Errorf("%v: exit 0", bad)
 		}
