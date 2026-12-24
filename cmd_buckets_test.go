@@ -39,6 +39,12 @@ func TestBuckets(t *testing.T) {
 	if b := f.body(t, "PATCH /v1/cloud/buckets/bkt_1", 0); b["quota_bytes"] != float64(50<<30) {
 		t.Fatalf("quota body %v", b)
 	}
+	if code, _, e := f.dcloud(t, "bucket", "quota", "uploads", "none"); code != 0 {
+		t.Fatalf("no quota: %d %s", code, e)
+	}
+	if b := f.body(t, "PATCH /v1/cloud/buckets/bkt_1", 1); b["quota_bytes"] != float64(0) { // null would mean "nothing to change"
+		t.Fatalf("no quota body %v", b)
+	}
 
 	f.on("POST /v1/cloud/buckets/bkt_1/keys", map[string]any{"key": "bky_1", "name": "ci", "permission": "read", "access_key_id": "DSPK0123456789ABCDEF", "secret_access_key": "s3cr3t"})
 	code, out, e = f.dcloud(t, "bucket", "key", "create", "uploads", "ci", "--permission", "read", "--prefix", "builds/")

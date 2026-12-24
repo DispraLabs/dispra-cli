@@ -31,6 +31,10 @@ func TestPeopleSeeNoJSON(t *testing.T) {
 	f.on("POST /v1/cloud/projects/prj_1/ips", ip)
 	f.on("GET /v1/cloud/environments/env_1/buckets", map[string]any{"buckets": []any{bkt}})
 	f.on("POST /v1/cloud/environments/env_1/buckets", bkt)
+	f.on("GET /v1/cloud/buckets/bkt_1/objects", map[string]any{"objects": []any{any1("key", "photos/", "folder", true), any1("key", "a.txt", "size", 2048, "modified_at", "2026-12-20T10:00:00Z")}})
+	f.on("GET /v1/cloud/buckets/bkt_1/objects/info", any1("key", "a.txt", "size", 2048, "content_type", "text/plain", "modified_at", "2026-12-20T10:00:00Z"))
+	f.on("POST /v1/cloud/buckets/bkt_1/objects/folder", any1("key", "photos/"))
+	f.on("DELETE /v1/cloud/buckets/bkt_1/objects", any1("key", "a.txt", "files", 1, "done", true))
 	f.on("GET /v1/cloud/environments/env_1/volumes", map[string]any{"volumes": []any{vol}})
 	f.on("POST /v1/cloud/environments/env_1/volumes", vol)
 	f.on("GET /v1/cloud/services/svc_1/endpoints", map[string]any{"endpoints": []any{any1("id", "ep_1", "type", "public_http", "url", "https://api.example.com", "port", 8080, "label", "public")}})
@@ -44,7 +48,8 @@ func TestPeopleSeeNoJSON(t *testing.T) {
 		{"project update prj_1 --name Shop2", "Updated"}, {"environments", "staging"}, {"env create qa", "Created the environment qa"}, {"restart api", "restarting"},
 		{"--yes stop api", "dcloud start api"}, {"--yes delete api", "with its variables and addresses"}, {"redeploy api", "dep_2"}, {"ips", "203.0.113.10"}, {"ip show db-ip", "Bangalore|india"},
 		{"--yes ip reserve db-ip --region india", "dcloud ip attach db-ip"}, {"buckets", "uploads"}, {"bucket show uploads", "BUCKET_NAME"},
-		{"bucket create uploads --region india", "dcloud bucket link uploads"}, {"volumes", "1 GiB"}, {"volume create data --size 1Gi", "dcloud volume attach data"},
+		{"bucket create uploads --region india", "dcloud bucket link uploads"}, {"bucket files uploads", "photos/"}, {"bucket file uploads a.txt", "text/plain"},
+		{"bucket mkdir uploads photos", "Created photos/"}, {"--yes bucket rm uploads a.txt", "Deleted a.txt"}, {"volumes", "1 GiB"}, {"volume create data --size 1Gi", "dcloud volume attach data"},
 		{"domains api", "https://api.example.com"}, {"endpoint add api public_http", "{{ api.$URL.public }}"}, {"network api", "Leaves from"},
 	} {
 		code, o, e := p.dcloud(true, "", strings.Fields(c.args)...)
