@@ -27,6 +27,7 @@ type endpoint struct {
 	// Transport is tcp or udp; ProxyProtocol: the edge sends PROXY v2 headers (public_tcp, public_udp).
 	Transport     string `json:"transport"`
 	ProxyProtocol bool   `json:"proxy_protocol"`
+	Region        string `json:"region"` // public_tcp, public_udp: where its traffic goes, "" for every region; a replica address: the replica's region
 }
 
 func (a *App) endpoints(svc string) ([]endpoint, error) {
@@ -90,6 +91,9 @@ func cmdDomains(env Env, args []string) int {
 			tr := transportOf(r.endpoint)
 			if r.ProxyProtocol {
 				tr += "+proxy"
+			}
+			if r.Region != "" && (r.Type == "public_tcp" || r.Type == "public_udp") {
+				tr += " to " + r.Region
 			}
 			rows = append(rows, []string{r.Service, dash(ref), r.URL, kind, tr, fmt.Sprint(r.Port), dash(domainState(r.endpoint)), r.ID})
 		}

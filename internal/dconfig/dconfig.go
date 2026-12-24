@@ -95,7 +95,16 @@ type service struct {
 	Regions   map[string]int    `yaml:"regions"`
 	Variables map[string]string `yaml:"variables"`
 	Domains   []string          `yaml:"domains"`
-	Volumes   map[string]string `yaml:"volumes"`
+	// Endpoints are the generated addresses, by the label variables use ({{ svc.$URL.<label> }}). The server checks the values.
+	Endpoints map[string]*struct {
+		Type          string  `yaml:"type"`
+		Port          int     `yaml:"port"`
+		Name          string  `yaml:"name"`
+		Region        *string `yaml:"region"`
+		Transport     string  `yaml:"transport"`
+		ProxyProtocol *bool   `yaml:"proxy_protocol"`
+	} `yaml:"endpoints"`
+	Volumes map[string]string `yaml:"volumes"`
 }
 
 type volume struct {
@@ -266,7 +275,7 @@ func ToYAML(cfg map[string]any) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-var serviceOrder = []string{"source", "group", "build", "start", "health", "restart", "size", "autoscale", "scale", "replicas", "regions", "variables", "domains", "volumes"}
+var serviceOrder = []string{"source", "group", "build", "start", "health", "restart", "size", "autoscale", "scale", "replicas", "regions", "variables", "endpoints", "domains", "volumes"}
 
 // ordered builds a yaml.Node mapping with the given keys first (then the rest sorted by the encoder's order of a map).
 func ordered(m map[string]any, first []string) *yaml.Node {
