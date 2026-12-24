@@ -70,10 +70,27 @@ replica against its limits, and the requests, errors and p50/p95 latency the edg
 Other deployment commands: `dcloud redeploy <service>` (the live build again, for new variables), `dcloud restart <service>`,
 `dcloud rollback <service> [dep_...]` (to the one before by default).
 
+Settings: `dcloud settings <service> --json` shows the repository, branch, root folder, watch paths, build and start commands and health
+check; flags change them (`--branch`, `--root-dir`, `--start-command`, ...). By default every push to the branch deploys the service. In a
+repository with several services, `dcloud settings <service> --watch-paths apps/api,packages/shared` deploys it only when a push changes one
+of these paths; `--watch-paths ""` goes back to every push. If `dcloud.yaml` has the service, change it there too
+(`source: { repo: acme/shop, branch: main, watch_paths: [apps/api, packages/shared] }`), or the next deploy puts the old value back.
+
 Services and projects: `dcloud delete <service>` deletes a service (its volumes stay; `dcloud service restore <svc_...>` brings it back for
 7 days; take it out of `dcloud.yaml` too, or the next deploy creates it again). `dcloud projects --json` lists the workspace's projects,
 `dcloud project create <name>` makes one, `dcloud project update <project> --name <new>` renames it, and
 `dcloud project delete <project>` deletes it and everything in it for good. Both deletes answer `CONFIRMATION_REQUIRED` with what goes.
+
+Everything else the dashboard does has a command too:
+
+- Deployments: `dcloud deployments <service>` lists them, `dcloud cancel <service>` stops the one under way. `dcloud activity` shows what
+  happened in the environment.
+- Regions: `dcloud regions <service>`, `dcloud region add|remove <service> india|us` (it is billed in each region).
+- Environments: `dcloud env create|rename|delete`. Deleting one deletes everything in it for good.
+- Volumes: `dcloud volume show|update|attach|detach|backups|backup|restore|delete|undelete`.
+- Webhooks: `dcloud webhooks`, `dcloud webhook create|update|delete|test|deliveries`. `dcloud webhook secret --reveal` prints a secret: only
+  when the person asks. Calls made with developer keys: `dcloud calls --filter errors`.
+- Groups (the dashboard's sections): `dcloud groups`, `dcloud group create|rename|delete|move`.
 
 ## 5. Variables, domains, dcloud.yaml
 
@@ -81,12 +98,16 @@ Services and projects: `dcloud delete <service>` deletes a service (its volumes 
   `dcloud vars set KEY=value --service <service>`, `dcloud vars import .env`, `dcloud vars unset KEY`. A running service picks
   up changes at its next deployment: `dcloud redeploy <service>`.
 - Never print, log, echo or commit secret values. Prefer asking the person to set secrets themselves.
+- A public address: `dcloud endpoint add <service> public_http --port 3000 --name acme-shop` gives
+  `https://acme-shop.global.dispracloud.app` (`--name` is optional). For `public_tcp` and `public_udp`, `--region india` sends the traffic
+  to one region the service runs in; left out, it goes to the closest one. `dcloud endpoint set <service> <name> --region us` changes it.
+  In `dcloud.yaml`: `endpoints: { public: { type: public_http, port: 3000, name: acme-shop } }`.
 - Domains: `dcloud domain add <service> <domain> --json` answers the DNS records to create. Give them to the person, then
   `dcloud domain verify <domain> --json` once they're set. `dcloud domains --json` lists them with their state.
 - Another service's address in a variable: reference its endpoint by name, `{{ db.$URL.private }}` for the URL, or `.$HOST`,
   `.$PORT`, `.$PROTOCOL` for a part. `dcloud domains --json` shows each endpoint's `label`; `dcloud domain rename <service>
   <name> <new-name>` renames one and rewrites its references. Put such values in single quotes so the shell keeps `$URL`.
-- `dcloud.yaml` describes an environment (services, variables, domains, volumes). `dcloud config validate` checks the file,
+- `dcloud.yaml` describes an environment (services, variables, addresses, domains, volumes, buckets and their links, networks). `dcloud config validate` checks the file,
   `dcloud init --json --project <project> --env <name> [--name web] [--port 3000]` writes a first one for a repository that has none, and `dcloud config export`
   writes the current environment as one. `dcloud deploy` applies it and deploys; `dcloud plan --json` only shows the changes, and
   `dcloud apply` only applies them. `apply --prune` also deletes what the file leaves out: read its plan first.

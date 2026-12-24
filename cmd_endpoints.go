@@ -9,28 +9,29 @@ import (
 	"github.com/DispraLabs/dispra-cli/internal/out"
 )
 
-// endpointFlags: add <service> <public_http|public_tcp|public_udp|private> [--port N] [--transport tcp|udp] [--proxy-protocol] [--name n] [--label l],
-// set <service> <name> [--port N] [--proxy-protocol on|off], regenerate <service> <name>, remove <service> <name> [--force].
+// endpointFlags: add <service> <public_http|public_tcp|public_udp|private> [--port N] [--transport tcp|udp] [--proxy-protocol] [--region r] [--name n] [--label l],
+// set <service> <name> [--port N] [--proxy-protocol on|off] [--region r|all], regenerate <service> <name>, remove <service> <name> [--force].
 // <name> is the endpoint's reference name (dcloud domains shows it) or its id.
 func endpointFlags(fs *flag.FlagSet) func(Env, []string) int {
 	port := fs.Int("port", 0, "add, set: the container port (add default 8080)")
 	transport := fs.String("transport", "", "add, private only: tcp (default) or udp")
 	proxy := fs.String("proxy-protocol", "", "add: on to send PROXY protocol v2 headers (public_tcp, public_udp); set: on or off")
-	name := fs.String("name", "", "add, public only: the address, <name>.dispracloud.app (default generated)")
+	name := fs.String("name", "", "add, public only: the address, <name>.global.dispracloud.app (default generated)")
+	region := fs.String("region", "", "add, set, public_tcp and public_udp only: the region its traffic goes to, one the service runs in (default every region, the closest first; set: all for every region)")
 	label := fs.String("label", "", "add: the reference name, {{ <service>.$URL.<name> }} (default public, tcp, udp or private)")
 	force := fs.Bool("force", false, "remove: remove it even while variables reference it (they then fail their next deploy until changed)")
 	return func(env Env, args []string) int {
-		return cmdEndpoint(env, args, endpointOpts{port: *port, transport: *transport, proxy: *proxy, name: *name, label: *label, force: *force})
+		return cmdEndpoint(env, args, endpointOpts{port: *port, transport: *transport, proxy: *proxy, region: *region, name: *name, label: *label, force: *force})
 	}
 }
 
 type endpointOpts struct {
-	port                          int
-	transport, proxy, name, label string
-	force                         bool
+	port                                  int
+	transport, proxy, region, name, label string
+	force                                 bool
 }
 
-const endpointUsage = "usage: dcloud endpoint add <service> <public_http|public_tcp|public_udp|private> [--port N] [--transport tcp|udp] [--proxy-protocol on] [--name n] [--label l] | set <service> <name> [--port N] [--proxy-protocol on|off] | regenerate <service> <name> | remove <service> <name> [--force]"
+const endpointUsage = "usage: dcloud endpoint add <service> <public_http|public_tcp|public_udp|private> [--port N] [--transport tcp|udp] [--proxy-protocol on] [--region r] [--name n] [--label l] | set <service> <name> [--port N] [--proxy-protocol on|off] [--region r|all] | regenerate <service> <name> | remove <service> <name> [--force]"
 
 func onOff(v string) (bool, bool) {
 	switch strings.ToLower(v) {
@@ -69,8 +70,8 @@ func cmdEndpoint(env Env, args []string, o endpointOpts) int {
 			return env.P.Refuse(refusal("invalid_transport", "--transport is tcp or udp."))
 		}
 	}
-	if sub == "set" && o.port == 0 && !proxySet {
-		return env.P.Refuse(refusal("usage", "dcloud endpoint set <service> <name> needs --port, --proxy-protocol, or both."))
+	if sub == "set" && o.port == 0 && !proxySet && o.region == "" {
+		return env.P.Refuse(refusal("usage", "dcloud endpoint set <service> <name> needs --port, --proxy-protocol or --region."))
 	}
 	return withTarget(env, func(a *App) error {
 		svc, err := a.service(args[1])
@@ -88,6 +89,9 @@ func cmdEndpoint(env Env, args []string, o endpointOpts) int {
 			}
 			if proxySet && proxyOn {
 				body["proxy_protocol"] = true
+			}
+			if o.region != "" && o.region != "all" {
+				body["region"] = o.region
 			}
 			if o.name != "" {
 				body["name"] = o.name
@@ -113,6 +117,9 @@ func cmdEndpoint(env Env, args []string, o endpointOpts) int {
 			}
 			if proxySet {
 				body["proxy_protocol"] = proxyOn
+			}
+			if o.region != "" {
+				body["region"] = strings.TrimPrefix(o.region, "all") // "" is every region
 			}
 			var out endpoint
 			if err := a.do("PATCH", base+"/"+esc(e.ID), body, &out); err != nil {
@@ -172,12 +179,23 @@ func (a *App) showEndpoint(svc service, e endpoint, verb string) error {
 	if e.ProxyProtocol {
 		proxy = "PROXY protocol v2 on"
 	}
-	fields := []out.Field{{Name: "Address", Value: e.URL}, {Name: "ID", Value: e.ID}, {Name: "Type", Value: e.Type}, {Name: "Goes to", Value: "container port " + strconv.Itoa(e.Port) + " (" + transportOf(e) + ")"}, {Name: "Headers", Value: proxy}}
+	fields := []out.Field{{Name: "Address", Value: e.URL}, {Name: "ID", Value: e.ID}, {Name: "Type", Value: e.Type}, {Name: "Goes to", Value: "container port " + strconv.Itoa(e.Port) + " (" + transportOf(e) + ")"}, {Name: "Region", Value: regionOf(e)}, {Name: "Headers", Value: proxy}}
 	if e.Label != "" {
 		fields = append(fields, out.Field{Name: "In variables", Value: "{{ " + svc.Name + ".$URL." + e.Label + " }}"})
 	}
 	a.card(firstNonEmpty(e.Label, e.ID), fields...)
 	return nil
+}
+
+// regionOf is where a public TCP or UDP address sends its traffic; "" for the other types.
+func regionOf(e endpoint) string {
+	if e.Type != "public_tcp" && e.Type != "public_udp" {
+		return ""
+	}
+	if e.Region == "" {
+		return "every region, the closest first"
+	}
+	return e.Region
 }
 
 func transportOf(e endpoint) string {

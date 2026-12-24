@@ -82,16 +82,32 @@ func githubFlags(fs *flag.FlagSet) func(Env, []string) int {
 	}
 }
 
+type listedRepo struct {
+	RepoID        string `json:"repo_id"`
+	FullName      string `json:"full_name"`
+	DefaultBranch string `json:"default_branch"`
+	Private       bool   `json:"private"`
+	PushedAt      string `json:"pushed_at"`
+}
+
+// githubRepoList is every repository the workspace's GitHub connection can read.
+func (a *App) githubRepoList() ([]listedRepo, error) {
+	var res struct {
+		Repositories []listedRepo `json:"repositories"`
+	}
+	if err := a.workspace(); err != nil {
+		return nil, err
+	}
+	err := a.get("/orgs/"+esc(a.org)+"/github/repos", &res)
+	return res.Repositories, err
+}
+
 func (a *App) githubRepos() error {
 	var res struct {
-		Repositories []struct {
-			FullName      string `json:"full_name"`
-			DefaultBranch string `json:"default_branch"`
-			Private       bool   `json:"private"`
-			PushedAt      string `json:"pushed_at"`
-		} `json:"repositories"`
+		Repositories []listedRepo `json:"repositories"`
 	}
-	if err := a.get("/orgs/"+esc(a.org)+"/github/repos", &res); err != nil {
+	var err error
+	if res.Repositories, err = a.githubRepoList(); err != nil {
 		return err
 	}
 	if a.JSON {

@@ -217,38 +217,9 @@ func (a *App) projectDelete(p project) error {
 	if err := a.get("/projects/"+esc(p.Prj)+"/delete-preview", &pv); err != nil {
 		return err
 	}
-	var with []string
-	var goes []out.Field
-	for _, k := range []struct {
-		what string
-		list []named
-	}{{"environments", pv.Environments}, {"services", pv.Services}, {"volumes with their backups", pv.Volumes}, {"buckets with their files", pv.Buckets}, {"custom domains", pv.Domains}} {
-		if len(k.list) == 0 {
-			continue
-		}
-		names := make([]string, len(k.list))
-		for i, n := range k.list {
-			names[i] = n.Name
-		}
-		goes = append(goes, out.Field{Name: strings.ToUpper(k.what[:1]) + k.what[1:], Value: strings.Join(names, ", ")})
-		with = append(with, k.what+" ("+strings.Join(names, ", ")+")")
-	}
-	question := fmt.Sprintf("Delete project %s (%s) for good? There is no undo.", p.Name, p.Prj)
-	if len(with) > 0 {
-		question += " It deletes its " + strings.Join(with, "; ") + "."
-	}
-	switch {
-	case a.Yes:
-	case a.AgentMode || a.JSON:
-		return a.confirm(question)
-	default:
-		look := a.P.ErrLook
-		a.P.Info("%s", look.Card(fmt.Sprintf("This deletes %s (%s) for good. There is no undo.", p.Name, p.Prj), goes))
-		a.P.Ask("Type the project's name to delete it:", "")
-		line, _ := a.input().ReadString('\n')
-		if strings.TrimSpace(line) != p.Name {
-			return fail(a.P.Refuse(out.Refusal{Status: "refused", Code: "cancelled", Message: "Nothing changed."}))
-		}
+	if err := a.confirmGone("project", p.Name, p.Prj, []gone{{"environments", pv.Environments}, {"services", pv.Services}, {"volumes with their backups", pv.Volumes},
+		{"buckets with their files", pv.Buckets}, {"custom domains", pv.Domains}}); err != nil {
+		return err
 	}
 	var res map[string]any
 	if err := a.do("DELETE", "/projects/"+esc(p.Prj), map[string]any{"confirm": true}, &res); err != nil {
@@ -264,4 +235,41 @@ func (a *App) projectDelete(p project) error {
 // named is one item of a delete preview.
 type named struct {
 	Name string `json:"name"`
+}
+
+// gone is one kind of thing a deletion takes with it.
+type gone struct {
+	what string
+	list []named
+}
+
+// confirmGone is the question before a deletion with no undo: it lists what goes, and a person types the name.
+func (a *App) confirmGone(kind, name, id string, kinds []gone) error {
+	var with []string
+	var goes []out.Field
+	for _, k := range kinds {
+		if len(k.list) == 0 {
+			continue
+		}
+		names := make([]string, len(k.list))
+		for i, n := range k.list {
+			names[i] = n.Name
+		}
+		goes = append(goes, out.Field{Name: strings.ToUpper(k.what[:1]) + k.what[1:], Value: strings.Join(names, ", ")})
+		with = append(with, k.what+" ("+strings.Join(names, ", ")+")")
+	}
+	question := fmt.Sprintf("Delete %s %s (%s) for good? There is no undo.", kind, name, id)
+	if len(with) > 0 {
+		question += " It deletes its " + strings.Join(with, "; ") + "."
+	}
+	if a.Yes || a.AgentMode || a.JSON {
+		return a.confirm(question)
+	}
+	a.P.Info("%s", a.P.ErrLook.Card(fmt.Sprintf("This deletes %s (%s) for good. There is no undo.", name, id), goes))
+	a.P.Ask("Type the "+kind+"'s name to delete it:", "")
+	line, _ := a.input().ReadString('\n')
+	if strings.TrimSpace(line) != name {
+		return fail(a.P.Refuse(out.Refusal{Status: "refused", Code: "cancelled", Message: "Nothing changed."}))
+	}
+	return nil
 }

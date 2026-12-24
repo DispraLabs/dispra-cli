@@ -29,6 +29,7 @@ type file struct {
 	Variables   map[string]string   `yaml:"variables"`
 	Services    map[string]*service `yaml:"services"`
 	Volumes     map[string]*volume  `yaml:"volumes"`
+	Buckets     map[string]*bucket  `yaml:"buckets"`
 }
 
 type service struct {
@@ -95,7 +96,38 @@ type service struct {
 	Regions   map[string]int    `yaml:"regions"`
 	Variables map[string]string `yaml:"variables"`
 	Domains   []string          `yaml:"domains"`
-	Volumes   map[string]string `yaml:"volumes"`
+	// Endpoints are the generated addresses, by the label variables use ({{ svc.$URL.<label> }}). The server checks the values.
+	Endpoints map[string]*struct {
+		Type          string  `yaml:"type"`
+		Port          int     `yaml:"port"`
+		Name          string  `yaml:"name"`
+		Region        *string `yaml:"region"`
+		Transport     string  `yaml:"transport"`
+		ProxyProtocol *bool   `yaml:"proxy_protocol"`
+	} `yaml:"endpoints"`
+	Volumes map[string]string `yaml:"volumes"`
+	// Buckets links the environment's buckets to the service; Network names a subnet and a static IP the project has already.
+	Buckets map[string]*struct {
+		Permission string `yaml:"permission"`
+		VarPrefix  string `yaml:"var_prefix"`
+	} `yaml:"buckets"`
+	Network *struct {
+		Subnet   *string `yaml:"subnet"`
+		StaticIP *string `yaml:"static_ip"`
+	} `yaml:"network"`
+}
+
+type bucket struct {
+	Region string `yaml:"region"`
+	Public *bool  `yaml:"public"`
+	Quota  any    `yaml:"quota"`
+	CORS   []struct {
+		AllowedOrigins []string `yaml:"allowed_origins"`
+		AllowedMethods []string `yaml:"allowed_methods"`
+		AllowedHeaders []string `yaml:"allowed_headers"`
+		ExposeHeaders  []string `yaml:"expose_headers"`
+		MaxAgeS        *int     `yaml:"max_age_s"`
+	} `yaml:"cors"`
 }
 
 type volume struct {
@@ -260,13 +292,13 @@ func ToYAML(cfg map[string]any) ([]byte, error) {
 	buf.WriteString("# Values of variables are never exported: \"{{ secret }}\" keeps a variable as it is. Write a value to manage it here.\n")
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
-	if err := enc.Encode(ordered(cfg, []string{"project", "environment", "groups", "variables", "services", "volumes"})); err != nil {
+	if err := enc.Encode(ordered(cfg, []string{"project", "environment", "groups", "variables", "services", "volumes", "buckets"})); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
 }
 
-var serviceOrder = []string{"source", "group", "build", "start", "health", "restart", "size", "autoscale", "scale", "replicas", "regions", "variables", "domains", "volumes"}
+var serviceOrder = []string{"source", "group", "build", "start", "health", "restart", "size", "autoscale", "scale", "replicas", "regions", "variables", "endpoints", "domains", "network", "volumes", "buckets"}
 
 // ordered builds a yaml.Node mapping with the given keys first (then the rest sorted by the encoder's order of a map).
 func ordered(m map[string]any, first []string) *yaml.Node {
