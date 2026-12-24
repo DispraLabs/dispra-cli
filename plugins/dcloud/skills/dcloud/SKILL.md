@@ -105,10 +105,12 @@ anyone with deploy access can import into an environment.
    creates and the variables you'll need to set; `dcloud template <slug> --docs` lists its docs, `--docs <path>` prints one.
 2. `dcloud import <slug> --json` answers the plan with `code: CONFIRMATION_REQUIRED` (exit 2): the services and volumes it
    creates (a taken name gets `-2`, `-3`...), groups merged into existing ones, shared variables it keeps, variables that need
-   values, and warnings. Show it to the person; after they agree, run `dcloud import <slug> --yes --wait --json`, which imports
-   and follows every deployment until it is live or failed. A `code: IMPORT_REFUSED` answer says why it can't be imported.
-3. Set the variables that need values (`dcloud vars set KEY=value --service <service>`, or ask the person to set secrets), then
-   `dcloud redeploy <service>`. Custom domains aren't copied and volumes start empty.
+   values (`needs_values`), and warnings. Show it to the person and ask for those values; after they agree, run
+   `dcloud import <slug> --yes --wait --json --set <service>.NAME=value` (one `--set` per value, `NAME=value` for a shared
+   variable), which imports and follows every deployment until it is live or failed. A `code: IMPORT_REFUSED` answer says why it can't be imported.
+3. A service that still misses a value is created but not deployed. Set it (`dcloud vars set KEY=value --service <service>`, or
+   ask the person to set secrets), then `dcloud deploy <service>`. The environment must exist: a template is never imported
+   without a project. Custom domains aren't copied and volumes start empty.
 4. `dcloud imports --json` lists the environment's past imports.
 
 ## 7. Safety

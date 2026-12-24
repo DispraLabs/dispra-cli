@@ -67,7 +67,8 @@ Start from a template on the [Marketplace](https://dispralabs.com/cloud/template
 
     dcloud templates postgres          # search (--tag t filters)
     dcloud template <slug>             # what it creates and the variables you'll need to set (--docs [path] for its docs)
-    dcloud import <slug> --wait        # shows the preview, asks, imports, and follows every deployment
+    dcloud import <slug> --wait        # shows the preview, asks for the values it needs, imports, and follows every deployment
+                                       # (--set <service>.NAME=value gives one without asking)
     dcloud imports                     # the environment's past imports
 
 In CI, set `DCLOUD_TOKEN` to a developer key instead of signing in. The committed `dcloud.yaml` says the rest.
