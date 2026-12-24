@@ -32,7 +32,7 @@ and, in a terminal, prints one line when there is one; never with `--json`, in a
     dcloud init               # write dcloud.yaml: this folder's project, environment and first service
     dcloud status             # the environment's services
     dcloud deploy --wait      # deploy and follow it until it is live
-    dcloud delete <service>   # delete a service (asks first; its volumes stay, and it can come back for 7 days)
+    dcloud delete <service>   # delete a service for good (asks first; its volumes stay)
     dcloud projects           # the workspace's projects; dcloud project create|show|update|delete works on them
     dcloud help               # every command
 
