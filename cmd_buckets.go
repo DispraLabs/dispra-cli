@@ -264,7 +264,7 @@ func (a *App) bucketPublic(b bucket, onOff string) error {
 
 func (a *App) bucketQuota(b bucket, q string) error {
 	if q == "none" {
-		return a.bucketPatch(b, map[string]any{"quota_bytes": nil}, b.Name+" has no quota.")
+		return a.bucketPatch(b, map[string]any{"quota_bytes": 0}, b.Name+" has no quota.")
 	}
 	mb, ok := mebibytes(q)
 	if t, found := strings.CutSuffix(q, "Ti"); found {
