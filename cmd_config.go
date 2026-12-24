@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/DispraLabs/dispra-cli/internal/dconfig"
@@ -201,13 +202,13 @@ func (a *App) apply(cfg json.RawMessage, p configPlan, prune, deploy bool) error
 	}
 	if !a.Yes && a.JSON { // one object: the refusal carries the plan to review
 		return fail(a.P.Refuse(out.Refusal{Status: "action_required", Code: "confirmation_required", Action: "confirm",
-			Message: fmt.Sprintf("Applying makes %s to %s. Review the plan and run again with --yes.", count(int64(len(p.Changes)), "change", "changes"), a.envNm),
+			Message: fmt.Sprintf("Applying makes %s to %s. Review the plan and run again with --yes.", count(int64(len(shownChanges(p.Changes))), "change", "changes"), a.envNm),
 			Extra:   map[string]any{"plan": p}}))
 	}
 	if !a.JSON {
 		a.showPlan(p)
 	}
-	if err := a.confirm(fmt.Sprintf("Apply %s to %s?", count(int64(len(p.Changes)), "change", "changes"), a.envNm)); err != nil {
+	if err := a.confirm(fmt.Sprintf("Apply %s to %s?", count(int64(len(shownChanges(p.Changes))), "change", "changes"), a.envNm)); err != nil {
 		return err
 	}
 	res, err := a.applyPlan(cfg, p, prune, deploy)
@@ -218,7 +219,7 @@ func (a *App) apply(cfg json.RawMessage, p configPlan, prune, deploy bool) error
 		a.P.Result(map[string]any{"status": "ok", "plan_hash": res.Hash, "applied": res.Applied, "deployments": res.Deployments, "unmanaged": res.Unmanaged, "warnings": res.Warnings})
 		return nil
 	}
-	a.done("Applied %s to %s.", count(int64(len(res.Applied)), "change", "changes"), a.envNm)
+	a.done("Applied %s to %s.", count(int64(len(shownChanges(res.Applied))), "change", "changes"), a.envNm)
 	for _, d := range res.Deployments {
 		if d.Error != "" {
 			a.P.Warn(d.Service + ": " + d.Error)
@@ -229,13 +230,31 @@ func (a *App) apply(cfg json.RawMessage, p configPlan, prune, deploy bool) error
 	return nil
 }
 
+// shownChanges are the changes as a person reads them: the API makes a new service or volume in several steps (create, then its port, size or
+// backups), which are one new thing here.
+func shownChanges(changes []planChange) []planChange {
+	out, created := []planChange{}, map[string]int{}
+	for _, c := range changes {
+		k := c.Kind + " " + c.Target
+		if i, ok := created[k]; ok && c.Action == "update" {
+			out[i].Fields = append(slices.Clone(out[i].Fields), c.Fields...)
+			continue
+		}
+		if c.Action == "create" {
+			created[k] = len(out)
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
 func (a *App) showPlan(p configPlan) {
 	w := a.P.PlanWriter()
 	if len(p.Changes) == 0 {
 		fmt.Fprintln(w, "No changes: the environment matches the file.")
 	}
 	n := map[string]int{}
-	for _, c := range p.Changes {
+	for _, c := range shownChanges(p.Changes) {
 		sign := map[string]string{"create": "+", "add": "+", "attach": "+", "link": "+", "unlink": "-", "delete": "-"}[c.Action]
 		if sign == "" {
 			sign = "~"
@@ -243,6 +262,10 @@ func (a *App) showPlan(p configPlan) {
 		n[sign]++
 		fmt.Fprintf(w, "%s %s %s %s\n", sign, c.Action, c.Kind, c.Target)
 		for _, f := range c.Fields {
+			if sign == "+" { // new: there is no value before
+				fmt.Fprintf(w, "    %s: %s\n", f.Field, planValue(f.To))
+				continue
+			}
 			fmt.Fprintf(w, "    %s: %s -> %s\n", f.Field, planValue(f.From), planValue(f.To))
 		}
 	}
@@ -258,7 +281,7 @@ func (a *App) showPlan(p configPlan) {
 }
 
 func planValue(v any) string {
-	if v == nil {
+	if v == nil || v == "" {
 		return "(none)"
 	}
 	if s, ok := v.(string); ok {
