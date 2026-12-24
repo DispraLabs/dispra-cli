@@ -45,7 +45,7 @@ func TestTemplateListingAndDocs(t *testing.T) {
 	f.on("GET /v1/cloud/marketplace/templates/uptime-kit/docs/guides/setup.md", map[string]any{"path": "guides/setup.md", "title": "Setup", "content_md": "# Setup\nSet SMTP_PASSWORD."})
 
 	code, out, e := f.dcloud(t, "template", "uptime-kit")
-	for _, want := range []string{"Uptime kit\n", "Ada", "uptime-kit", "web (group Uptime; port 8080)", "data (1 GiB, created empty)", "web.SMTP_PASSWORD", "Watches your sites."} {
+	for _, want := range []string{"Uptime kit\n", "Ada", "uptime-kit", "web (resource group Uptime; port 8080)", "data (1 GiB, created empty)", "web.SMTP_PASSWORD", "Watches your sites."} {
 		if !strings.Contains(out, want) {
 			t.Errorf("listing lacks %q: %q", want, out)
 		}
@@ -116,7 +116,7 @@ func TestImportAsksThenImports(t *testing.T) {
 
 	// agent mode without --json: the plan for people, then the same refusal
 	code, out, e := f.dcloud(t, "import", "uptime-kit")
-	if code != 2 || !strings.Contains(out, "+ service api-2 (renamed from api") || !strings.Contains(out, "~ group Uptime (merged") ||
+	if code != 2 || !strings.Contains(out, "+ service api-2 (renamed from api") || !strings.Contains(out, "~ resource group Uptime (merged") ||
 		!strings.Contains(out, "= shared variable REGION (kept") || !strings.Contains(out, "web.SMTP_PASSWORD") || !strings.Contains(e, "--yes") {
 		t.Fatalf("agent mode: exit %d out %q err %q", code, out, e)
 	}
