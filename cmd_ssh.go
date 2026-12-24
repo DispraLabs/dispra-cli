@@ -21,11 +21,11 @@ import (
 // with it (no Origin header: a CLI ticket is refused from a page) and relays the terminal. Binary frames are terminal bytes both ways; text
 // frames are JSON control: {"t":"resize","cols","rows"} from here, {"t":"ready"} and {"t":"exit","reason"} from the replica.
 func sshFlags(fs *flag.FlagSet) func(Env, []string) int {
-	replica := fs.Int("replica", -1, "the replica slot to open the shell in (0 to 9; default the first)")
+	replica := fs.Int("replica", -1, "the replica slot to open the shell in (0 to 99; default the first)")
 	return func(env Env, args []string) int {
 		return withTarget(env, func(a *App) error {
-			if *replica < -1 || *replica > 9 {
-				return a.refuse("invalid_replica", "--replica is a replica slot from 0 to 9.")
+			if *replica < -1 || *replica > 99 {
+				return a.refuse("invalid_replica", "--replica is a replica slot from 0 to 99.")
 			}
 			if a.JSON || !isTTY(os.Stdin) || !isTTY(os.Stdout) {
 				return a.refuse("terminal_required", "dcloud ssh needs an interactive terminal (stdin and stdout); it has no --json form.")

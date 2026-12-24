@@ -289,7 +289,7 @@ func scaleFlags(fs *flag.FlagSet) func(Env, []string) int {
 	cpu := fs.String("cpu", "", "CPU per replica: 0.5, 1, 500m")
 	mem := fs.String("memory", "", "memory per replica: 512Mi, 1Gi (with autoscaling on, the most it gives a replica)")
 	disk := fs.String("disk", "", "temporary disk per replica, whole Gi: 2Gi")
-	replicas := fs.Int("replicas", 0, "replicas in the project's region (1 to 10)")
+	replicas := fs.Int("replicas", 0, "replicas in the project's region (1 to 100)")
 	auto := fs.String("autoscale", "", "memory autoscaling: on or off")
 	upAt := fs.String("scale-up-at", "", "Scale up at: % of memory, a whole number from 0 to 99 (default 85)")
 	downAt := fs.String("scale-down-at", "", "Scale down at: % of memory, a whole number from 0 to 99, below --scale-up-at (default 50)")

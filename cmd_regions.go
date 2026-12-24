@@ -61,7 +61,7 @@ func cmdRegions(env Env, args []string) int {
 const regionUsage = "usage: dcloud region add <service> <india|us> [--replicas N] | set <service> <india|us> --replicas N | remove <service> <india|us>"
 
 func regionFlags(fs *flag.FlagSet) func(Env, []string) int {
-	replicas := fs.Int("replicas", 0, "add, set: how many replicas run there, 1 to 10 (add default: the service's)")
+	replicas := fs.Int("replicas", 0, "add, set: how many replicas run there, 1 to 100 (add default: the service's)")
 	return func(env Env, args []string) int {
 		sub := arg(args, 0)
 		if len(args) != 3 || (sub != "add" && sub != "set" && sub != "remove") || (sub == "set" && *replicas == 0) {
@@ -71,8 +71,8 @@ func regionFlags(fs *flag.FlagSet) func(Env, []string) int {
 		if !validRegion(region) {
 			return env.P.Refuse(refusal("usage", "The region is india or us."))
 		}
-		if *replicas < 0 || *replicas > 10 {
-			return env.P.Refuse(refusal("usage", "--replicas is 1 to 10."))
+		if *replicas < 0 || *replicas > 100 {
+			return env.P.Refuse(refusal("usage", "--replicas is 1 to 100."))
 		}
 		return withTarget(env, func(a *App) error {
 			s, err := a.service(args[1])
