@@ -14,7 +14,7 @@ func TestSettings(t *testing.T) {
 	f.on("GET /v1/cloud/me", map[string]any{"org": "ws_1"})
 	f.on("GET /v1/cloud/orgs/ws_1/github/repos", map[string]any{"repositories": []any{map[string]any{"repo_id": "gh-1", "full_name": "acme/shop"}, map[string]any{"repo_id": "gh-2", "full_name": "acme/api"}}})
 	code, out, e := f.dcloud(t, "settings", "api")
-	for _, want := range []string{"acme/shop", "every push", "/healthz", "at most 5 times"} {
+	for _, want := range []string{"acme/shop", "every push", "/healthz", "stops after 5 in a row"} {
 		if code != 0 || !strings.Contains(out+e, want) {
 			t.Fatalf("show lacks %q: %d %q %s", want, code, out, e)
 		}
