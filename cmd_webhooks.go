@@ -89,21 +89,22 @@ func eventNames(events []string) string {
 }
 
 const webhookUsage = "usage: dcloud webhook create <https://...> [--events a,b] | update <webhook> [--url https://...] [--events a,b|all] [--enabled on|off] | delete <webhook> | test <webhook> | " +
-	"deliveries [webhook] [--failed] [--event e] [--limit N] [--page N] [--cursor c] | secret [--reveal | --rotate]"
+	"deliveries [webhook] [--failed] [--event e] [--search text] [--limit N] [--page N] [--cursor c] | secret [--reveal | --rotate]"
 
 func webhookFlags(fs *flag.FlagSet) func(Env, []string) int {
 	to := fs.String("url", "", "update: a new https address")
-	events := fs.String("events", "", "create, update: the events it gets, e.g. deployment.succeeded,deployment.failed (default, or all: every event)")
+	events := fs.String("events", "", "create, update: the events it gets, e.g. deploy.succeeded,deploy.failed (default, or all: every event)")
 	enabled := fs.String("enabled", "", "update: off pauses it, on starts it again")
-	failed := fs.Bool("failed", false, "deliveries: only those that were given up, of every webhook")
-	event := fs.String("event", "", "deliveries: only this event, of every webhook")
+	failed := fs.Bool("failed", false, "deliveries: only those that were given up")
+	event := fs.String("event", "", "deliveries: only this event, e.g. deploy.failed")
+	search := fs.String("search", "", "deliveries: a delivery's id, part of the event or the address, the status answered, or the start of the error")
 	pg := pagingFlags(fs, 50, "deliveries: ")
 	reveal := fs.Bool("reveal", false, "secret: show the whole secret")
 	rotate := fs.Bool("rotate", false, "secret: replace it; the old one stops at once")
 	return func(env Env, args []string) int {
 		sub := arg(args, 0)
 		ok := len(args) == map[string]int{"create": 2, "update": 2, "delete": 2, "test": 2, "deliveries": 1, "secret": 1}[sub] || (sub == "deliveries" && len(args) == 2)
-		if !ok || len(args) == 0 || (*reveal && *rotate) || (sub == "deliveries" && len(args) == 2 && (*failed || *event != "")) {
+		if !ok || len(args) == 0 || (*reveal && *rotate) {
 			return env.P.Refuse(refusal("usage", webhookUsage))
 		}
 		on, given := onOff(*enabled)
@@ -133,7 +134,7 @@ func webhookFlags(fs *flag.FlagSet) func(Env, []string) int {
 			case "secret":
 				return a.webhookSecret(*reveal, *rotate)
 			case "deliveries":
-				return a.webhookDeliveries(arg(args, 1), *failed, *event, pg)
+				return a.webhookDeliveries(arg(args, 1), *failed, *event, *search, pg)
 			}
 			w, err := a.webhookByName(args[1])
 			if err != nil {
@@ -169,16 +170,17 @@ func webhookFlags(fs *flag.FlagSet) func(Env, []string) int {
 	}
 }
 
-func (a *App) webhookDeliveries(name string, failed bool, event string, pg paging) error {
-	path := "/projects/" + esc(a.prj) + "/webhook-deliveries"
+func (a *App) webhookDeliveries(name string, failed bool, event, search string, pg paging) error {
+	whk := ""
 	if name != "" {
 		w, err := a.webhookByName(name)
 		if err != nil {
 			return err
 		}
-		path = "/projects/" + esc(a.prj) + "/webhooks/" + esc(w.Whk) + "/deliveries"
+		whk = w.Whk
 	}
-	q := pg.query(map[string]string{"event": event, "state": map[bool]string{true: "failed"}[failed]})
+	path := "/projects/" + esc(a.prj) + "/webhook-deliveries"
+	q := pg.query(map[string]string{"whk": whk, "event": event, "state": map[bool]string{true: "failed"}[failed], "q": search})
 	var res struct {
 		Deliveries []struct {
 			At         string `json:"at"`
