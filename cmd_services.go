@@ -3,22 +3,17 @@ package main
 import (
 	"flag"
 	"os"
-	"strings"
-	"time"
 )
 
-const serviceUsage = "usage: dcloud service delete <service> | restore <svc_...>"
+const serviceUsage = "usage: dcloud service delete <service>"
 
-// serviceFlags: `dcloud service delete|restore`. Creating and changing services is dcloud.yaml's (dcloud deploy) and scale's.
+// serviceFlags: `dcloud service delete`. Creating and changing services is dcloud.yaml's (dcloud deploy) and scale's.
 func serviceFlags(*flag.FlagSet) func(Env, []string) int {
 	return func(env Env, args []string) int {
-		if len(args) != 2 || (args[0] != "delete" && args[0] != "restore") {
+		if len(args) != 2 || args[0] != "delete" {
 			return env.P.Refuse(refusal("usage", serviceUsage))
 		}
-		if args[0] == "delete" {
-			return cmdDelete(env, args[1:])
-		}
-		return withApp(env, func(a *App) error { return a.serviceRestore(args[1]) })
+		return cmdDelete(env, args[1:])
 	}
 }
 
@@ -37,7 +32,7 @@ func cmdDelete(env Env, args []string) int {
 }
 
 func (a *App) serviceDelete(s service) error {
-	if err := a.confirm("Delete service " + s.Name + " from " + a.envNm + "? It stops at once, and its addresses and custom domains stop working. Its volumes are kept. You can restore it for 7 days."); err != nil {
+	if err := a.confirm("Delete service " + s.Name + " from " + a.envNm + "? Its variables, secrets, addresses and custom domains are erased with it, and it can't be restored. Its volumes are kept. To only pause it, use dcloud stop."); err != nil {
 		return err
 	}
 	var res map[string]any
@@ -48,27 +43,9 @@ func (a *App) serviceDelete(s service) error {
 		res = map[string]any{}
 	}
 	res["svc"], res["service"] = s.Svc, s.Name
-	until := ""
-	if at, _ := res["purge_at"].(string); at != "" {
-		if t, err := time.Parse(time.RFC3339, at); err == nil {
-			until = " until " + t.Local().Format("2 Jan 15:04")
-		}
-	}
 	note := ""
 	if _, err := os.Stat("dcloud.yaml"); err == nil {
 		note = "\nIf dcloud.yaml still has it, the next `dcloud deploy` creates it again."
 	}
-	return a.result(res, "Deleted %s.\n> Restore it%s: dcloud service restore %s%s", s.Name, until, s.Svc, note)
-}
-
-// serviceRestore takes the id only: a deleted service is in no list to find its name in.
-func (a *App) serviceRestore(svc string) error {
-	if !strings.HasPrefix(svc, "svc_") {
-		return a.refuse("service_id_required", "Give the deleted service's id (svc_...): dcloud service delete printed it, and the project's activity shows it.")
-	}
-	var res map[string]any
-	if err := a.do("POST", "/services/"+esc(svc)+"/undelete", nil, &res); err != nil {
-		return err
-	}
-	return a.result(res, "Restored %s. It is stopped.\n> Start it: dcloud deploy <service>", svc)
+	return a.result(res, "Deleted %s, with its variables and addresses.%s", s.Name, note)
 }

@@ -28,7 +28,7 @@ func TestServiceDeleteAndRestore(t *testing.T) {
 		}
 	}
 	code, _, e := p.dcloud(true, "y\n", "delete", "api")
-	if code != 0 || !strings.Contains(e, "dcloud service restore svc_1") || strings.Contains(e, "dcloud.yaml") {
+	if code != 0 || !strings.Contains(e, "Deleted api, with its variables") || strings.Contains(e, "dcloud.yaml") {
 		t.Fatalf("delete: %d %s", code, e)
 	}
 	if b := f.body(t, del, 0); b["confirm"] != true {
@@ -41,13 +41,8 @@ func TestServiceDeleteAndRestore(t *testing.T) {
 	if code, _, e := p.dcloud(true, "", "--yes", "service", "delete", "api"); code != 0 || !strings.Contains(e, "creates it again") {
 		t.Fatalf("service delete: %d %s", code, e)
 	}
-
-	f.on("POST /v1/cloud/services/svc_1/undelete", map[string]any{"status": "restored"})
-	if code, _, _ := p.dcloud(true, "", "service", "restore", "api"); code == 0 {
-		t.Fatal("a restore needs the id")
-	}
-	if code, _, e := p.dcloud(true, "", "service", "restore", "svc_1"); code != 0 || !strings.Contains(e, "Restored") {
-		t.Fatalf("restore: %d %s", code, e)
+	if code, _, _ := p.dcloud(true, "", "service", "restore", "svc_1"); code == 0 {
+		t.Fatal("a deleted service can't be restored")
 	}
 }
 

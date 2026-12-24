@@ -76,8 +76,8 @@ repository with several services, `dcloud settings <service> --watch-paths apps/
 of these paths; `--watch-paths ""` goes back to every push. If `dcloud.yaml` has the service, change it there too
 (`source: { repo: acme/shop, branch: main, watch_paths: [apps/api, packages/shared] }`), or the next deploy puts the old value back.
 
-Services and projects: `dcloud delete <service>` deletes a service (its volumes stay; `dcloud service restore <svc_...>` brings it back for
-7 days; take it out of `dcloud.yaml` too, or the next deploy creates it again). `dcloud projects --json` lists the workspace's projects,
+Services and projects: `dcloud delete <service>` deletes a service for good, with its variables, secrets and addresses (its volumes stay;
+to only pause it, use `dcloud stop <service>`; take it out of `dcloud.yaml` too, or the next deploy creates it again). `dcloud projects --json` lists the workspace's projects,
 `dcloud project create <name>` makes one, `dcloud project update <project> --name <new>` renames it, and
 `dcloud project delete <project>` deletes it and everything in it for good. Both deletes answer `CONFIRMATION_REQUIRED` with what goes.
 

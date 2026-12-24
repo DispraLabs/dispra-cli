@@ -42,7 +42,7 @@ func TestPeopleSeeNoJSON(t *testing.T) {
 	}{
 		{"status", "0.5 vCPU"}, {"projects", "Shop"}, {"project show prj_1", "prj_1"}, {"project create Lab2", "https://cloud.dispralabs.com/w/ws_1/prj_9"},
 		{"project update prj_1 --name Shop2", "Updated"}, {"environments", "staging"}, {"env create qa", "Created the environment qa"}, {"restart api", "restarting"},
-		{"--yes stop api", "dcloud start api"}, {"--yes delete api", "Restore it"}, {"redeploy api", "dep_2"}, {"ips", "203.0.113.10"}, {"ip show db-ip", "Bangalore|india"},
+		{"--yes stop api", "dcloud start api"}, {"--yes delete api", "with its variables and addresses"}, {"redeploy api", "dep_2"}, {"ips", "203.0.113.10"}, {"ip show db-ip", "Bangalore|india"},
 		{"--yes ip reserve db-ip --region india", "dcloud ip attach db-ip"}, {"buckets", "uploads"}, {"bucket show uploads", "BUCKET_NAME"},
 		{"bucket create uploads --region india", "dcloud bucket link uploads"}, {"volumes", "1 GiB"}, {"volume create data --size 1Gi", "dcloud volume attach data"},
 		{"domains api", "https://api.example.com"}, {"endpoint add api public_http", "{{ api.$URL.public }}"}, {"network api", "Leaves from"},
