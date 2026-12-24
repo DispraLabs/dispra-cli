@@ -50,7 +50,7 @@ func cmdStatus(env Env, _ []string) int {
 		a.P.Title(a.projectName() + " / " + a.envNm)
 		rows := make([][]string, 0, len(svcs))
 		for _, s := range svcs {
-			rows = append(rows, []string{s.Name, dash(s.DepState), dash(s.Dep), vcpu(s.CPUMillis), memory(s.MemoryMB), s.Svc})
+			rows = append(rows, []string{s.Name, dash(s.state()), dash(s.Dep), vcpu(s.CPUMillis), memory(s.MemoryMB), s.Svc})
 		}
 		if len(rows) == 0 {
 			a.say("No services yet.\n> Write a first dcloud.yaml: dcloud init\n> Create and deploy what it has: dcloud deploy")
