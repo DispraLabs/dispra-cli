@@ -173,6 +173,14 @@ func TestWebhooks(t *testing.T) {
 	if code, o, e := f.dcloud(t, "webhook", "deliveries", "--failed"); code != 0 || !strings.Contains(o, "500") || !strings.Contains(e, "--cursor n2") || !strings.Contains(f.called("GET /v1/cloud/projects/prj_1/webhook-deliveries")[0], "state=failed") {
 		t.Fatalf("deliveries: %d %s %s", code, o, e)
 	}
+	if code, _, e := f.dcloud(t, "webhook", "deliveries", "https://a.com/h", "--failed", "--search", "503"); code != 0 {
+		t.Fatalf("deliveries of one: %d %s", code, e)
+	}
+	for _, want := range []string{"whk=whk_1", "state=failed", "q=503"} {
+		if got := f.called("GET /v1/cloud/projects/prj_1/webhook-deliveries")[1]; !strings.Contains(got, want) {
+			t.Errorf("deliveries of one: %s lacks %s", got, want)
+		}
+	}
 	if _, o, _ := f.dcloud(t, "webhook", "secret"); strings.Contains(o, "full") || !strings.Contains(o, "abcd") {
 		t.Fatalf("secret: %s", o)
 	}
@@ -190,7 +198,7 @@ func TestWebhooks(t *testing.T) {
 	if code, _, e := f.dcloud(t, "webhook", "test", "whk_1"); code != 0 {
 		t.Fatalf("test: %d %s", code, e)
 	}
-	for _, bad := range [][]string{{}, {"update", "whk_1"}, {"create"}, {"secret", "--reveal", "--rotate"}, {"deliveries", "whk_1", "--failed"}, {"nope"}} {
+	for _, bad := range [][]string{{}, {"update", "whk_1"}, {"create"}, {"secret", "--reveal", "--rotate"}, {"nope"}} {
 		if code, _, _ := f.dcloud(t, append([]string{"webhook"}, bad...)...); code == 0 {
 			t.Errorf("%v: exit 0", bad)
 		}
