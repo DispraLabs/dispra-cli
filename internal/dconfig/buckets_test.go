@@ -1,3 +1,6 @@
+package dconfig
+
+import "testing"
 
 func TestBucketsAndNetwork(t *testing.T) {
 	const ok = "services:\n  web:\n    buckets: { uploads: {}, reports: { permission: read, var_prefix: R } }\n    network: { subnet: backend/app, static_ip: '' }\nbuckets:\n  uploads: { region: india, quota: 50Gi, cors: [{ allowed_origins: ['*'], allowed_methods: [GET], max_age_s: 60 }] }\n"
