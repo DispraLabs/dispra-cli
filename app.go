@@ -272,10 +272,19 @@ type service struct {
 	Name      string  `json:"name"`
 	Dep       string  `json:"dep"`
 	DepState  string  `json:"dep_state"`
+	Asleep    bool    `json:"asleep"`
 	CPUMillis int     `json:"cpu_millis"`
 	MemoryMB  int     `json:"memory_mb"`
 	Domains   int     `json:"domains"`
 	Group     *string `json:"group"`
+}
+
+// state is what a person reads: a live on-demand service with nothing running is asleep.
+func (s service) state() string {
+	if s.Asleep && s.DepState == "live" {
+		return "asleep"
+	}
+	return s.DepState
 }
 
 func (a *App) services() ([]service, error) {
