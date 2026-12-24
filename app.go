@@ -279,11 +279,7 @@ type service struct {
 }
 
 func (a *App) services() ([]service, error) {
-	var out struct {
-		Services []service `json:"services"`
-	}
-	err := a.get("/environments/"+url.PathEscape(a.env)+"/services", &out)
-	return out.Services, err
+	return getAll[service](a, "/environments/"+esc(a.env)+"/services", "services")
 }
 
 // service finds a service of the environment by name or id; with no name, the only one.

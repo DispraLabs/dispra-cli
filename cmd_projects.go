@@ -34,11 +34,7 @@ func (a *App) projects() ([]project, error) {
 		}
 		return []project{p}, nil
 	}
-	var out struct {
-		Projects []project `json:"projects"`
-	}
-	err := a.get("/orgs/"+esc(a.org)+"/projects", &out)
-	return out.Projects, err
+	return getAll[project](a, "/orgs/"+esc(a.org)+"/projects", "projects")
 }
 
 // projectByName finds a project of the workspace by id, else by name; two of one name need the id.
