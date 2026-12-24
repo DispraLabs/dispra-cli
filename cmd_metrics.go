@@ -43,17 +43,19 @@ type metricPoint struct {
 	T               string  `json:"t"`
 	Replicas        int     `json:"replicas,omitempty"`
 	CPUMillis       float64 `json:"cpu_millis"`
+	CPUTotalMillis  float64 `json:"cpu_total_millis,omitempty"`
 	MemoryBytes     int64   `json:"memory_bytes"`
 	MemoryPeakBytes int64   `json:"memory_peak_bytes"`
 	EgressBps       float64 `json:"egress_bps,omitempty"`
 }
 
 type requestSummary struct {
-	Requests   int64 `json:"requests"`
-	App5xx     int64 `json:"app_5xx"`
-	EdgeFailed int64 `json:"edge_failed"`
-	P50ms      *int  `json:"p50_ms,omitempty"`
-	P95ms      *int  `json:"p95_ms,omitempty"`
+	Requests   int64    `json:"requests"`
+	RPS        *float64 `json:"rps,omitempty"` // over the whole range, or since the service was created
+	App5xx     int64    `json:"app_5xx"`
+	EdgeFailed int64    `json:"edge_failed"`
+	P50ms      *int     `json:"p50_ms,omitempty"`
+	P95ms      *int     `json:"p95_ms,omitempty"`
 }
 
 type metrics struct {
@@ -65,6 +67,7 @@ type metrics struct {
 		MemoryMB  int `json:"memory_mb"`
 		DiskMB    int `json:"disk_mb"`
 	} `json:"limits"`
+	Current  *metricPoint  `json:"current"` // what the live replicas use now, whatever the range
 	Series   []metricPoint `json:"series"`
 	Replicas []struct {
 		Node   string       `json:"node"`
@@ -103,6 +106,9 @@ func printMetrics(a *App, name, rng string, m metrics) {
 	}
 	if len(m.Series) > 0 {
 		last := m.Series[len(m.Series)-1]
+		if m.Current != nil {
+			last = *m.Current
+		}
 		rows = append(rows, out.Field{Name: "CPU (newest minute, per replica)", Gauge: pct(last.CPUMillis, float64(m.Limits.CPUMillis)), Value: vcpu(int(last.CPUMillis+0.5)) + ofLimit(last.CPUMillis, float64(m.Limits.CPUMillis), vcpu(m.Limits.CPUMillis))})
 		rows = append(rows, out.Field{Name: "Memory (peak)", Gauge: pct(float64(peak), float64(memLimit)), Value: human(peak) + ofLimit(float64(peak), float64(memLimit), human(memLimit))})
 		rows = append(rows, out.Field{Name: "Network out (newest minute)", Value: human(int64(last.EgressBps)) + "/s"})
@@ -112,8 +118,11 @@ func printMetrics(a *App, name, rng string, m metrics) {
 	}
 	if r := m.Requests; r != nil {
 		s := r.Summary
-		secs := float64(max(1, len(r.Series)) * max(1, m.StepS))
-		rows = append(rows, out.Field{Name: "Requests", Value: fmt.Sprintf("%d (%.1f/s)", s.Requests, float64(s.Requests)/secs)})
+		req := strconv.FormatInt(s.Requests, 10)
+		if s.RPS != nil && s.Requests > 0 {
+			req += " (" + perTime(*s.RPS) + ")"
+		}
+		rows = append(rows, out.Field{Name: "Requests", Value: req})
 		if s.Requests > 0 {
 			rows = append(rows, out.Field{Name: "Errors", Value: fmt.Sprintf("%.2f%% (%d app 5xx, %d at the edge)", 100*float64(s.App5xx+s.EdgeFailed)/float64(s.Requests), s.App5xx, s.EdgeFailed)})
 		}
@@ -139,6 +148,17 @@ func printMetrics(a *App, name, rng string, m metrics) {
 		reps = append(reps, []string{strconv.Itoa(r.Slot), r.Cell, r.Node, dash(r.State), cpu, mem})
 	}
 	a.table([]string{"REPLICA", "CELL", "NODE", "STATE", "CPU", "MEMORY"}, reps)
+}
+
+// perTime is a rate per second; a slow one per minute or per hour, so it doesn't read as nothing.
+func perTime(rps float64) string {
+	switch {
+	case rps >= 0.95:
+		return fmt.Sprintf("%.1f/s", rps)
+	case rps*60 >= 0.95:
+		return fmt.Sprintf("%.1f/min", rps*60)
+	}
+	return fmt.Sprintf("%.1f/h", rps*3600)
 }
 
 // ofLimit is " (41% of 1000m)", or nothing when there is no limit.
