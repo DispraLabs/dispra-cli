@@ -81,6 +81,17 @@ Services and projects: `dcloud delete <service>` deletes a service (its volumes 
 `dcloud project create <name>` makes one, `dcloud project update <project> --name <new>` renames it, and
 `dcloud project delete <project>` deletes it and everything in it for good. Both deletes answer `CONFIRMATION_REQUIRED` with what goes.
 
+Everything else the dashboard does has a command too:
+
+- Deployments: `dcloud deployments <service>` lists them, `dcloud cancel <service>` stops the one under way. `dcloud activity` shows what
+  happened in the environment.
+- Regions: `dcloud regions <service>`, `dcloud region add|remove <service> india|us` (it is billed in each region).
+- Environments: `dcloud env create|rename|delete`. Deleting one deletes everything in it for good.
+- Volumes: `dcloud volume show|update|attach|detach|backups|backup|restore|delete|undelete`.
+- Webhooks: `dcloud webhooks`, `dcloud webhook create|update|delete|test|deliveries`. `dcloud webhook secret --reveal` prints a secret: only
+  when the person asks. Calls made with developer keys: `dcloud calls --filter errors`.
+- Groups (the dashboard's sections): `dcloud groups`, `dcloud group create|rename|delete|move`.
+
 ## 5. Variables, domains, dcloud.yaml
 
 - Variables: `dcloud vars --json` (the environment's) or `dcloud vars --service <service> --json` list names, never values.

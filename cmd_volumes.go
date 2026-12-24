@@ -4,16 +4,24 @@ import (
 	"flag"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/DispraLabs/dispra-cli/internal/out"
 )
 
 type volume struct {
-	Vol         string `json:"vol"`
-	Name        string `json:"name"`
-	SizeBytes   int64  `json:"size_bytes"`
-	UsedBytes   int64  `json:"used_bytes"`
-	State       string `json:"state"`
+	Vol          string `json:"vol"`
+	Name         string `json:"name"`
+	SizeBytes    int64  `json:"size_bytes"`
+	UsedBytes    int64  `json:"used_bytes"`
+	State        string `json:"state"`
+	Region       string `json:"region"`
+	City         string `json:"city"`
+	BackupPolicy struct {
+		Enabled   bool `json:"enabled"`
+		IntervalS int  `json:"interval_s"`
+		Retention int  `json:"retention"`
+	} `json:"backup_policy"`
 	Attachments []struct {
 		Svc       string `json:"svc"`
 		Name      string `json:"name"`
@@ -81,42 +89,238 @@ func cmdVolumes(env Env, _ []string) int {
 	})
 }
 
-// volumeFlags: create, attach, backup, restore.
+const volumeUsage = "usage: dcloud volume create <name> --size 10Gi | show <name> | update <name> [--name <new>] [--size 20Gi] [--shrink] [--backups on|off] [--backup-every 6h] [--keep 14] | " +
+	"attach <name> <service> <path> | detach <name> <service> | backups <name> | backup <name> | restore <name> <bkp_...> [--in-place] | delete <name> | undelete <vol_...>"
+
+// volumeFlags: what `dcloud volume` does with one volume.
 func volumeFlags(fs *flag.FlagSet) func(Env, []string) int {
-	size := fs.String("size", "", "the new volume's size, whole Gi: 10Gi (1Gi to 1Ti)")
+	size := fs.String("size", "", "create, update: its size, whole Gi: 10Gi (1Gi to 1Ti)")
+	name := fs.String("name", "", "update: a new name")
+	shrink := fs.Bool("shrink", false, "update: allow a smaller --size (its data has to fit)")
+	backups := fs.String("backups", "", "update: scheduled backups, on or off")
+	every := fs.String("backup-every", "", "update: how often it is backed up, 5m to 720h")
+	keep := fs.Int("keep", 0, "update: how many backups are kept, 1 to 365")
+	inPlace := fs.Bool("in-place", false, "restore: move the service that uses it onto the restored data (default: only make a new volume)")
 	return func(env Env, args []string) int {
-		want := map[string]int{"create": 2, "attach": 4, "backup": 2, "restore": 3}[arg(args, 0)]
-		if want == 0 || len(args) != want {
-			return env.P.Refuse(refusal("usage", "usage: dcloud volume create <name> --size 10Gi | attach <name> <service> <path> | backup <name> | restore <name> <bkp_...>"))
+		want := map[string]int{"create": 2, "show": 2, "update": 2, "attach": 4, "detach": 3, "backups": 2, "backup": 2, "restore": 3, "delete": 2, "undelete": 2}[arg(args, 0)]
+		if want == 0 || len(args) != want || args[1] == "" {
+			return env.P.Refuse(refusal("usage", volumeUsage))
+		}
+		changes := map[string]any{}
+		if args[0] == "update" {
+			policy := map[string]any{}
+			if *name != "" {
+				changes["name"] = *name
+			}
+			if *size != "" {
+				b, ok := volumeSize(*size)
+				if !ok {
+					return env.P.Refuse(refusal("invalid_size", volumeSizeHelp))
+				}
+				changes["size_bytes"] = b
+				if *shrink {
+					changes["confirm"] = true
+				}
+			}
+			if *backups != "" {
+				on, ok := onOff(*backups)
+				if !ok {
+					return env.P.Refuse(refusal("usage", "--backups is on or off."))
+				}
+				policy["enabled"] = on
+			}
+			if *every != "" {
+				d, err := time.ParseDuration(*every)
+				if err != nil || d < 5*time.Minute || d > 720*time.Hour || d%time.Second != 0 {
+					return env.P.Refuse(refusal("usage", "--backup-every is 5m to 720h (30 days), like 6h."))
+				}
+				policy["interval_s"] = int(d.Seconds())
+			}
+			if *keep != 0 {
+				if *keep < 1 || *keep > 365 {
+					return env.P.Refuse(refusal("usage", "--keep is 1 to 365."))
+				}
+				policy["retention"] = *keep
+			}
+			if len(policy) > 0 {
+				changes["backup_policy"] = policy
+			}
+			if len(changes) == 0 {
+				return env.P.Refuse(refusal("usage", "Say what to change: --name, --size, --backups, --backup-every or --keep."))
+			}
+		}
+		if args[0] == "undelete" { // a deleted volume is found by its id, in any environment
+			return withApp(env, func(a *App) error { return a.volumeUndelete(args[1]) })
 		}
 		return withTarget(env, func(a *App) error {
-			switch args[0] {
-			case "create":
+			if args[0] == "create" {
 				return a.volumeCreate(args[1], *size)
-			case "attach":
-				return a.volumeAttach(args[1], args[2], args[3])
-			case "backup":
-				return a.volumeBackup(args[1])
 			}
-			return a.volumeRestore(args[1], args[2])
+			v, err := a.volumeByName(args[1])
+			if err != nil {
+				return err
+			}
+			switch args[0] {
+			case "show":
+				return a.volumeShow(v)
+			case "update":
+				return a.volumeUpdate(v, changes)
+			case "attach":
+				return a.volumeAttach(v, args[2], args[3])
+			case "detach":
+				return a.volumeDetach(v, args[2])
+			case "backups":
+				return a.volumeBackups(v)
+			case "backup":
+				return a.volumeBackup(v)
+			case "delete":
+				return a.volumeDelete(v)
+			}
+			return a.volumeRestore(v, args[2], *inPlace)
 		})
 	}
+}
+
+const volumeSizeHelp = "The size is whole Gi, like 10Gi (1Gi to 1Ti)."
+
+// volumeSize reads a volume's size in bytes: whole Gi, or Ti.
+func volumeSize(size string) (int64, bool) {
+	mb, ok := mebibytes(size)
+	if t, found := strings.CutSuffix(size, "Ti"); found {
+		mb, ok = mebibytes(t + "Gi")
+		mb *= 1024
+	}
+	return int64(mb) << 20, ok && mb > 0 && mb%1024 == 0
+}
+
+func every(seconds int) string {
+	if seconds == 86400 {
+		return "every day"
+	}
+	if seconds == 3600 {
+		return "every hour"
+	}
+	return "every " + strings.TrimSuffix(strings.TrimSuffix((time.Duration(seconds)*time.Second).String(), "0s"), "0m")
+}
+
+func (a *App) volumeCard(v volume) {
+	uses := []string{}
+	for _, x := range v.Attachments {
+		uses = append(uses, firstNonEmpty(x.Name, x.Svc)+" at "+x.MountPath)
+	}
+	backups := "off"
+	if p := v.BackupPolicy; p.Enabled {
+		backups = fmt.Sprintf("%s, the last %d kept", every(p.IntervalS), p.Retention)
+	}
+	a.card(v.Name, out.Field{Name: "ID", Value: v.Vol}, out.Field{Name: "State", Value: v.State}, out.Field{Name: "Region", Value: where(v.City, v.Region)},
+		out.Field{Name: "Size", Value: human(v.SizeBytes) + ", " + human(v.UsedBytes) + " used"}, out.Field{Name: "Attached", Value: dash(strings.Join(uses, ", "))}, out.Field{Name: "Backups", Value: backups})
+}
+
+func (a *App) volumeShow(v volume) error {
+	if a.JSON {
+		a.P.Result(v)
+		return nil
+	}
+	a.volumeCard(v)
+	return nil
+}
+
+func (a *App) volumeUpdate(v volume, changes map[string]any) error {
+	var res volume
+	if err := a.do("PATCH", "/volumes/"+esc(v.Vol), changes, &res); err != nil {
+		return err
+	}
+	if a.JSON {
+		a.P.Result(res)
+		return nil
+	}
+	a.done("Updated %s.", v.Name)
+	a.volumeCard(res)
+	return nil
+}
+
+func (a *App) volumeDetach(v volume, svcName string) error {
+	svc, err := a.service(svcName)
+	if err != nil {
+		return err
+	}
+	if err := a.confirm(fmt.Sprintf("Detach %s from %s? At its next deployment %s runs without this data. The volume and its data are kept.", v.Name, svc.Name, svc.Name)); err != nil {
+		return err
+	}
+	var res map[string]any
+	if err := a.do("DELETE", "/volumes/"+esc(v.Vol)+"/attachments/"+esc(svc.Svc), nil, &res); err != nil {
+		return err
+	}
+	return a.result(res, "Detached %s from %s.\n> It takes effect at the next deployment: dcloud redeploy %s", v.Name, svc.Name, svc.Name)
+}
+
+func (a *App) volumeDelete(v volume) error {
+	if err := a.confirm(fmt.Sprintf("Delete volume %s (%s used)? You can bring it back for 7 days; then its data is gone for good.", v.Name, human(v.UsedBytes))); err != nil {
+		return err
+	}
+	var res map[string]any
+	if err := a.doAdmin("Deleting a volume", "DELETE", "/volumes/"+esc(v.Vol), nil, &res); err != nil {
+		return err
+	}
+	until := ""
+	if at, _ := res["purge_after"].(string); at != "" {
+		until = " until " + when(at)
+	}
+	return a.result(res, "Deleted %s.\n> Bring it back%s: dcloud volume undelete %s", v.Name, until, v.Vol)
+}
+
+func (a *App) volumeUndelete(vol string) error {
+	if !strings.HasPrefix(vol, "vol_") {
+		return a.refuse("volume_id_required", "Give the deleted volume's id (vol_...): dcloud volumes and dcloud volume delete print it.")
+	}
+	var v volume
+	if err := a.doAdmin("Bringing back a volume", "POST", "/volumes/"+esc(vol)+"/undelete", nil, &v); err != nil {
+		return err
+	}
+	return a.result(v, "Brought back %s with its data.", firstNonEmpty(v.Name, vol))
+}
+
+func (a *App) volumeBackups(v volume) error {
+	var res struct {
+		Backups []struct {
+			Bkp       string `json:"bkp"`
+			State     string `json:"state"`
+			Kind      string `json:"kind"`
+			SizeBytes int64  `json:"size_bytes"`
+			TakenAt   string `json:"taken_at"`
+			CreatedAt string `json:"created_at"`
+		} `json:"backups"`
+	}
+	raw, err := a.both("/volumes/"+esc(v.Vol)+"/backups", &res)
+	if err != nil {
+		return err
+	}
+	if a.JSON {
+		a.P.Result(raw)
+		return nil
+	}
+	if len(res.Backups) == 0 {
+		a.say("%s has no backups yet.\n> Take one now: dcloud volume backup %s", v.Name, v.Name)
+		return nil
+	}
+	rows := [][]string{}
+	for _, b := range res.Backups {
+		rows = append(rows, []string{b.Bkp, when(firstNonEmpty(b.TakenAt, b.CreatedAt)), human(b.SizeBytes), b.Kind, b.State})
+	}
+	a.table([]string{"BACKUP", "TAKEN", "SIZE", "KIND", "STATE"}, rows)
+	return nil
 }
 
 func (a *App) volumeCreate(name, size string) error {
 	if size == "" {
 		return a.refuse("usage", "Give the size: dcloud volume create "+name+" --size 10Gi")
 	}
-	mb, ok := mebibytes(size)
-	if t, found := strings.CutSuffix(size, "Ti"); found {
-		mb, ok = mebibytes(t + "Gi")
-		mb *= 1024
-	}
-	if !ok || mb%1024 != 0 {
-		return a.refuse("invalid_size", "The size is whole Gi, like 10Gi (1Gi to 1Ti).")
+	bytes, ok := volumeSize(size)
+	if !ok {
+		return a.refuse("invalid_size", volumeSizeHelp)
 	}
 	var v volume
-	if err := a.do("POST", "/environments/"+esc(a.env)+"/volumes", map[string]any{"name": name, "size_bytes": int64(mb) << 20}, &v); err != nil {
+	if err := a.do("POST", "/environments/"+esc(a.env)+"/volumes", map[string]any{"name": name, "size_bytes": bytes}, &v); err != nil {
 		return err
 	}
 	if a.JSON {
@@ -129,11 +333,7 @@ func (a *App) volumeCreate(name, size string) error {
 	return nil
 }
 
-func (a *App) volumeAttach(name, svcName, path string) error {
-	v, err := a.volumeByName(name)
-	if err != nil {
-		return err
-	}
+func (a *App) volumeAttach(v volume, svcName, path string) error {
 	svc, err := a.service(svcName)
 	if err != nil {
 		return err
@@ -150,11 +350,7 @@ func (a *App) volumeAttach(name, svcName, path string) error {
 	return nil
 }
 
-func (a *App) volumeBackup(name string) error {
-	v, err := a.volumeByName(name)
-	if err != nil {
-		return err
-	}
+func (a *App) volumeBackup(v volume) error {
 	var out struct {
 		Bkp    string `json:"bkp"`
 		Status string `json:"status"`
@@ -170,13 +366,12 @@ func (a *App) volumeBackup(name string) error {
 	return nil
 }
 
-func (a *App) volumeRestore(name, bkp string) error {
+func (a *App) volumeRestore(v volume, bkp string, inPlace bool) error {
 	if !strings.HasPrefix(bkp, "bkp_") {
-		return a.refuse("invalid_arguments", "Name the backup to restore: a bkp_... id (dcloud api GET /v1/cloud/volumes/<vol>/backups lists them).")
+		return a.refuse("invalid_arguments", "Name the backup to restore: a bkp_... id (dcloud volume backups "+v.Name+" lists them).")
 	}
-	v, err := a.volumeByName(name)
-	if err != nil {
-		return err
+	if inPlace {
+		return a.serviceRestoreBackup(v, bkp)
 	}
 	var out struct {
 		Vol    string `json:"vol"`
@@ -192,4 +387,21 @@ func (a *App) volumeRestore(name, bkp string) error {
 		a.done("Restoring %s into a new volume %s (%s). %s itself is unchanged.", bkp, out.Name, out.Vol, v.Name)
 	}
 	return nil
+}
+
+// serviceRestoreBackup puts the one service that uses the volume onto its data as of the backup.
+func (a *App) serviceRestoreBackup(v volume, bkp string) error {
+	if len(v.Attachments) != 1 {
+		return a.refuse("not_one_service", fmt.Sprintf("--in-place moves the one service that uses the volume, and %d use %s. Without it, the backup becomes a new volume.", len(v.Attachments), v.Name))
+	}
+	x := v.Attachments[0]
+	name := firstNonEmpty(x.Name, x.Svc)
+	if err := a.confirm(fmt.Sprintf("Put %s back to %s? It moves onto a new volume made from the backup, without what was written since. %s is kept.", name, bkp, v.Name)); err != nil {
+		return err
+	}
+	var res map[string]any
+	if err := a.do("POST", "/services/"+esc(x.Svc)+"/restore", map[string]any{"bkp": bkp, "confirm": true}, &res); err != nil {
+		return err
+	}
+	return a.result(res, "Restoring %s to %s. The volume %s is kept as it was.", name, bkp, v.Name)
 }

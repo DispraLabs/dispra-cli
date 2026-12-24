@@ -84,40 +84,101 @@ func cmdEnvironments(env Env, _ []string) int {
 	})
 }
 
+const envUsage = "usage: dcloud env create <name> [--from production] | rename <environment> <new-name> | delete <environment>"
+
 func envFlags(fs *flag.FlagSet) func(Env, []string) int {
-	from := fs.String("from", "", "copy the services and settings of this environment")
+	from := fs.String("from", "", "create: copy the services and settings of this environment")
 	return func(env Env, args []string) int {
-		if len(args) != 2 || args[0] != "create" {
-			return env.P.Refuse(refusal("usage", "usage: dcloud env create <name> [--from production]"))
+		if want := map[string]int{"create": 2, "rename": 3, "delete": 2}[arg(args, 0)]; want == 0 || len(args) != want || args[1] == "" {
+			return env.P.Refuse(refusal("usage", envUsage))
 		}
 		return withTarget(env, func(a *App) error {
-			body := map[string]any{"name": args[1]}
-			if *from != "" {
-				envs, err := a.environments()
-				if err != nil {
-					return err
-				}
-				for _, e := range envs {
-					if e.Env == *from || strings.EqualFold(e.Name, *from) {
-						body["copy_from"] = e.Env
-					}
-				}
-				if body["copy_from"] == nil {
-					return a.refuse("environment_not_found", "No environment "+*from+" to copy.")
-				}
+			switch args[0] {
+			case "rename":
+				return a.envRename(args[1], args[2])
+			case "delete":
+				return a.envDelete(args[1])
 			}
-			var out map[string]any
-			if err := a.do("POST", "/projects/"+esc(a.prj)+"/environments", body, &out); err != nil {
-				return err
-			}
-			if a.JSON {
-				a.P.Result(out)
-			} else {
-				a.done("Created the environment %s (%v).\n> Use it for one command: dcloud status --env %s\n> Use it in this folder, in dcloud.yaml: environment: %s", args[1], out["env"], args[1], args[1])
-			}
-			return nil
+			return a.envCreate(args[1], *from)
 		})
 	}
+}
+
+// environmentByName finds an environment of the project by name or id.
+func (a *App) environmentByName(name string) (environment, error) {
+	envs, err := a.environments()
+	if err != nil {
+		return environment{}, err
+	}
+	names := []string{}
+	for _, e := range envs {
+		if e.Env == name || strings.EqualFold(e.Name, name) {
+			return e, nil
+		}
+		names = append(names, e.Name)
+	}
+	return environment{}, a.refuse("environment_not_found", fmt.Sprintf("No environment %q in %s (it has: %s).", name, a.projectName(), strings.Join(names, ", ")))
+}
+
+func (a *App) envCreate(name, from string) error {
+	body := map[string]any{"name": name}
+	if from != "" {
+		e, err := a.environmentByName(from)
+		if err != nil {
+			return err
+		}
+		body["copy_from"] = e.Env
+	}
+	var res map[string]any
+	if err := a.do("POST", "/projects/"+esc(a.prj)+"/environments", body, &res); err != nil {
+		return err
+	}
+	return a.result(res, "Created the environment %s (%v).\n> Use it for one command: dcloud status --env %s\n> Use it in this folder, in dcloud.yaml: environment: %s", name, res["env"], name, name)
+}
+
+func (a *App) envRename(name, to string) error {
+	e, err := a.environmentByName(name)
+	if err != nil {
+		return err
+	}
+	var res map[string]any
+	if err := a.do("PATCH", "/environments/"+esc(e.Env), map[string]any{"name": to}, &res); err != nil {
+		return err
+	}
+	return a.result(res, "Renamed %s to %s.%s", e.Name, to, a.fileNames(e, "\n%s still says environment: "+e.Name+". Change it to "+to+"."))
+}
+
+// envDelete deletes an environment and what is in it, for good: a person types its name.
+func (a *App) envDelete(name string) error {
+	e, err := a.environmentByName(name)
+	if err != nil {
+		return err
+	}
+	var pv struct {
+		Services []named `json:"services"`
+		Volumes  []named `json:"volumes"`
+		Domains  []named `json:"domains"`
+	}
+	if err := a.get("/environments/"+esc(e.Env)+"/delete-preview", &pv); err != nil {
+		return err
+	}
+	if err := a.confirmGone("environment", e.Name, e.Env, []gone{{"services", pv.Services}, {"volumes with their backups", pv.Volumes}, {"custom domains", pv.Domains}}); err != nil {
+		return err
+	}
+	var res map[string]any
+	if err := a.do("DELETE", "/environments/"+esc(e.Env), nil, &res); err != nil {
+		return err
+	}
+	return a.result(res, "Deleted the environment %s.%s", e.Name, a.fileNames(e, "\n%s still names it: change its environment: before the next command here."))
+}
+
+// fileNames is note, about the dcloud.yaml here, when that file names the environment; "" otherwise.
+func (a *App) fileNames(e environment, note string) string {
+	t, err := findTarget()
+	if err != nil || t == nil || t.Project != a.prj || (t.Environment != e.Env && !strings.EqualFold(t.Environment, e.Name)) {
+		return ""
+	}
+	return fmt.Sprintf(note, t.Path)
 }
 
 // cmdOpen opens the dashboard on the project, or on a service.
