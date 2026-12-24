@@ -40,7 +40,7 @@ func settingsFlags(fs *flag.FlagSet) func(Env, []string) int {
 	start := fs.String("start-command", "", "the start command (empty: the image's)")
 	health := fs.String("health-path", "", "the health check path, like /healthz (empty: a TCP check)")
 	restart := fs.String("restart", "", "when it stops: always, on-failure or never")
-	maxRestarts := fs.Int("max-restarts", 0, "with on-failure: restarts before giving up, 0 to 100 (0 retries forever)")
+	maxRestarts := fs.Int("max-restarts", 0, "restarts in a row before it stays stopped, 0 to 100 (0 is the default, 10)")
 	redeploy := fs.Bool("redeploy", false, "deploy now when the change needs it")
 	return func(env Env, args []string) int {
 		given := map[string]bool{}
@@ -209,8 +209,12 @@ func (a *App) showSettings(svc service, set serviceSettings) error {
 	add("Start", firstNonEmpty(set.StartCmd, "the image's command"))
 	add("Health check", firstNonEmpty(set.HealthPath, "TCP"))
 	restarts := strings.ReplaceAll(firstNonEmpty(set.RestartPolicy, "always"), "_", " ")
-	if set.RestartPolicy == "on_failure" && set.MaxRestarts > 0 {
-		restarts += fmt.Sprintf(", at most %d times", set.MaxRestarts)
+	if set.RestartPolicy != "never" {
+		n := int(set.MaxRestarts)
+		if n == 0 {
+			n = 10 // the default of Dispra Cloud
+		}
+		restarts += fmt.Sprintf(", stops after %d in a row", n)
 	}
 	add("Restarts", restarts)
 	a.card(svc.Name, fields...)
