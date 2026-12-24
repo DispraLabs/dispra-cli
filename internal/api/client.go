@@ -74,10 +74,14 @@ type Metadata struct {
 	Pagination *Pagination `json:"pagination,omitempty"`
 }
 
-// Pagination is a list page's place: pass NextCursor as cursor for the next page ("" on the last one).
+// Pagination is a page's place in its list: pass NextCursor as cursor for the next page ("" on the last one). What the API can't tell is nil.
 type Pagination struct {
-	NextCursor string `json:"next_cursor"`
-	HasMore    bool   `json:"has_more"`
+	Total       *int   `json:"total"` // counted up to 10,000, which means that many or more
+	PageSize    *int   `json:"page_size"`
+	CurrentPage *int   `json:"current_page"` // from 1
+	TotalPages  *int   `json:"total_pages"`
+	HasMore     bool   `json:"has_more"`
+	NextCursor  string `json:"next_cursor"`
 }
 
 // MetadataReceiver is an out value that wants the answer's metadata too (a list page's cursor): Do calls SetMetadata after decoding data.

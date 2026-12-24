@@ -64,7 +64,15 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 			return
 		}
 		if m, isMap := data.(map[string]any); isMap {
-			if c, has := m["next_cursor"]; has {
+			if pg, has := m["pagination"]; has { // a list that says its whole place
+				d := map[string]any{}
+				for k, v := range m {
+					if k != "pagination" {
+						d[k] = v
+					}
+				}
+				data, md["pagination"] = d, pg
+			} else if c, has := m["next_cursor"]; has {
 				d := map[string]any{}
 				for k, v := range m {
 					if k != "next_cursor" {

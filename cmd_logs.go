@@ -25,13 +25,37 @@ type logLine struct {
 }
 
 type logPage struct {
-	Items      []logLine `json:"items"`
-	NextCursor string    `json:"next_cursor,omitempty"` // from the answer's metadata.pagination; dcloud --json prints it here
+	Items      []logLine       `json:"items"`
+	NextCursor string          `json:"next_cursor,omitempty"` // from the answer's metadata.pagination; dcloud --json prints both here
+	Pagination *api.Pagination `json:"pagination,omitempty"`
+}
+
+// pageFlag is --page (the first page) or --page=N.
+type pageFlag int
+
+func (p *pageFlag) String() string {
+	if p == nil || *p == 0 {
+		return ""
+	}
+	return strconv.Itoa(int(*p))
+}
+func (p *pageFlag) IsBoolFlag() bool { return true }
+func (p *pageFlag) Set(s string) error {
+	if s == "true" {
+		*p = 1
+		return nil
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 1 {
+		return fmt.Errorf("a page is a number from 1: --page=2")
+	}
+	*p = pageFlag(n)
+	return nil
 }
 
 func (p *logPage) SetMetadata(m api.Metadata) {
 	if m.Pagination != nil {
-		p.NextCursor = m.Pagination.NextCursor
+		p.NextCursor, p.Pagination = m.Pagination.NextCursor, m.Pagination
 	}
 }
 
@@ -49,10 +73,11 @@ func logsFlags(fs *flag.FlagSet) func(Env, []string) int {
 	n := fs.Int("n", 100, "start with the newest N lines (0 to 750)")
 	noFollow := fs.Bool("no-follow", false, "print the newest lines and exit")
 	build := fs.Bool("build", false, "stream a deployment's build log (name a dep_..., default the latest)")
-	page := fs.Bool("page", false, "read one page of the logs (newest first), with next_cursor")
+	var page pageFlag
+	fs.Var(&page, "page", "read one page of the logs (page 1 has the newest), --page=2 for the second")
 	limit := fs.Int("limit", 50, "lines per page (1 to 750)")
 	cursor := fs.String("cursor", "", "the next_cursor of the previous page")
-	search := fs.String("search", "", "only lines containing this text (one page)")
+	search := fs.String("search", "", "only lines containing this text")
 	return func(env Env, args []string) int {
 		return withTarget(env, func(a *App) error {
 			var name, dep string
@@ -85,15 +110,18 @@ func logsFlags(fs *flag.FlagSet) func(Env, []string) int {
 			switch {
 			case *build:
 				return a.buildLogs(svc, dep)
-			case *page || *search != "" || *cursor != "":
-				return a.logPage(svc.Svc, *limit, *cursor, *search, true)
+			case page != 0 || *search != "" || *cursor != "":
+				if page == 1 { // --page alone, or beside --cursor, only asks for a page instead of the live log
+					page = 0
+				}
+				return a.logPage(svc.Svc, *limit, int(page), *cursor, *search, true)
 			case svc.Svc == "": // the whole environment: its newest lines, as a page
-				return a.logPage("", max(*n, 1), "", "", true)
+				return a.logPage("", max(*n, 1), 0, "", "", true)
 			case *noFollow:
 				if *n == 0 {
 					return nil
 				}
-				return a.logPage(svc.Svc, *n, "", "", false)
+				return a.logPage(svc.Svc, *n, 0, "", "", false)
 			}
 			return a.followLogs(fmt.Sprintf("/services/%s/logs/stream?tail=%d", esc(svc.Svc), *n))
 		})
@@ -102,12 +130,15 @@ func logsFlags(fs *flag.FlagSet) func(Env, []string) int {
 
 // logPage reads one page of the project logs (a service's running output: phase run, its deploy and live lines, as the follow stream
 // shows them), narrowed to the environment and a service; it prints oldest first.
-func (a *App) logPage(svc string, limit int, cursor, search string, paged bool) error {
+func (a *App) logPage(svc string, limit, page int, cursor, search string, paged bool) error {
 	q := url.Values{"env": {a.env}, "limit": {strconv.Itoa(limit)}, "phase": {"run"}}
 	for k, v := range map[string]string{"svc": svc, "cursor": cursor, "q": search} {
 		if v != "" {
 			q.Set(k, v)
 		}
+	}
+	if page > 0 {
+		q.Set("page", strconv.Itoa(page))
 	}
 	var p logPage
 	if err := a.get("/projects/"+esc(a.prj)+"/logs?"+q.Encode(), &p); err != nil {
@@ -124,7 +155,14 @@ func (a *App) logPage(svc string, limit int, cursor, search string, paged bool) 
 		l := p.Items[i]
 		a.printLine(l.TS.UTC().Format(time.RFC3339Nano), l.Level, l.Tags["replica"], l.Message)
 	}
-	if paged && p.NextCursor != "" {
+	if pg := p.Pagination; paged && pg != nil && pg.Total != nil && pg.CurrentPage != nil && pg.TotalPages != nil && *pg.TotalPages > 1 {
+		more := ""
+		if *pg.Total >= maxCounted {
+			more = "+"
+		}
+		a.say("Page %d of %d%s · %d%s lines", *pg.CurrentPage, *pg.TotalPages, more, *pg.Total, more)
+	}
+	if paged && p.NextCursor != "" { // by cursor: new lines don't move its pages
 		a.say("> Older lines, the same command with: --cursor %s", p.NextCursor)
 	}
 	return nil

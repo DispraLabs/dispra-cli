@@ -3,7 +3,7 @@ package main
 import (
 	"encoding/json"
 	"flag"
-	"net/url"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -17,54 +17,38 @@ func (a *App) both(path string, typed any) (map[string]any, error) {
 	if err := a.get(path, &p); err != nil {
 		return nil, err
 	}
-	raw := decodeBoth(p.data, typed)
-	if p.next != "" {
-		raw["next_cursor"] = p.next
-	}
-	return raw, nil
+	return p.both(typed), nil
 }
 
 // listPage shows one page of a list: rows turns what was read into typed into a table.
 func (a *App) listPage(path string, typed any, rows func() (header []string, rows [][]string, none string)) error {
-	raw, err := a.both(path, typed)
-	if err != nil {
+	var p pagedRaw
+	if err := a.get(path, &p); err != nil {
 		return err
 	}
+	raw := p.both(typed)
 	if a.JSON {
 		a.P.Result(raw)
 		return nil
 	}
 	header, lines, none := rows()
 	if len(lines) == 0 {
+		if pg := p.place; pg != nil && pg.Total != nil && *pg.Total > 0 { // past the last page
+			none = fmt.Sprintf("Nothing on this page: %d in all.", *pg.Total)
+		}
 		a.say("%s", none)
 		return nil
 	}
 	a.table(header, lines)
-	if next, _ := raw["next_cursor"].(string); next != "" {
-		a.say("> Older ones, the same command with: --cursor %s", next)
-	}
+	a.sayPlace(p.place)
 	return nil
 }
 
-func pageQuery(limit int, cursor string, more map[string]string) string {
-	q := url.Values{"limit": {strconv.Itoa(limit)}}
-	for k, v := range more {
-		if v != "" {
-			q.Set(k, v)
-		}
-	}
-	if cursor != "" {
-		q.Set("cursor", cursor)
-	}
-	return "?" + q.Encode()
-}
-
 func deploymentsFlags(fs *flag.FlagSet) func(Env, []string) int {
-	limit := fs.Int("limit", 20, "how many, newest first (1 to 100)")
-	cursor := fs.String("cursor", "", "the next page (next_cursor of the previous one)")
+	pg := pagingFlags(fs, 20, "")
 	return func(env Env, args []string) int {
 		if len(args) > 1 {
-			return env.P.Refuse(refusal("usage", "usage: dcloud deployments [service] [--limit N] [--cursor c]"))
+			return env.P.Refuse(refusal("usage", "usage: dcloud deployments [service] [--limit N] [--page N] [--cursor c]"))
 		}
 		return withTarget(env, func(a *App) error {
 			s, err := a.service(arg(args, 0))
@@ -74,7 +58,7 @@ func deploymentsFlags(fs *flag.FlagSet) func(Env, []string) int {
 			var res struct {
 				Deployments []deployment `json:"deployments"`
 			}
-			return a.listPage("/services/"+esc(s.Svc)+"/deployments"+pageQuery(*limit, *cursor, nil), &res, func() ([]string, [][]string, string) {
+			return a.listPage("/services/"+esc(s.Svc)+"/deployments"+pg.query(nil), &res, func() ([]string, [][]string, string) {
 				rows := [][]string{}
 				for _, d := range res.Deployments {
 					state := strings.ReplaceAll(d.State, "_", " ")
@@ -124,11 +108,10 @@ func cmdCancel(env Env, args []string) int {
 
 func activityFlags(fs *flag.FlagSet) func(Env, []string) int {
 	all := fs.Bool("all", false, "every environment of the project")
-	limit := fs.Int("limit", 30, "how many, newest first (1 to 100)")
-	cursor := fs.String("cursor", "", "the next page (next_cursor of the previous one)")
+	pg := pagingFlags(fs, 30, "")
 	return func(env Env, args []string) int {
 		if len(args) > 0 {
-			return env.P.Refuse(refusal("usage", "usage: dcloud activity [--all] [--limit N] [--cursor c]"))
+			return env.P.Refuse(refusal("usage", "usage: dcloud activity [--all] [--limit N] [--page N] [--cursor c]"))
 		}
 		return withTarget(env, func(a *App) error {
 			var res struct {
@@ -145,7 +128,7 @@ func activityFlags(fs *flag.FlagSet) func(Env, []string) int {
 			if *all {
 				env = ""
 			}
-			return a.listPage("/projects/"+esc(a.prj)+"/activity"+pageQuery(*limit, *cursor, map[string]string{"env": env}), &res, func() ([]string, [][]string, string) {
+			return a.listPage("/projects/"+esc(a.prj)+"/activity"+pg.query(map[string]string{"env": env}), &res, func() ([]string, [][]string, string) {
 				rows := [][]string{}
 				for _, e := range res.Events {
 					rows = append(rows, []string{when(e.At), e.Summary, dash(firstNonEmpty(e.Name, firstNonEmpty(e.Svc, e.Vol)))})
@@ -160,11 +143,10 @@ func callsFlags(fs *flag.FlagSet) func(Env, []string) int {
 	filter := fs.String("filter", "", "errors, or slow (1 second or more)")
 	key := fs.String("key", "", "only this key's calls (tok_...)")
 	search := fs.String("search", "", "a request id, a code, or text in the route")
-	limit := fs.Int("limit", 50, "how many, newest first (1 to 100)")
-	cursor := fs.String("cursor", "", "the next page (next_cursor of the previous one)")
+	pg := pagingFlags(fs, 50, "")
 	return func(env Env, args []string) int {
 		if len(args) > 0 || (*filter != "" && *filter != "errors" && *filter != "slow") {
-			return env.P.Refuse(refusal("usage", "usage: dcloud calls [--filter errors|slow] [--key tok_...] [--search text] [--limit N] [--cursor c]"))
+			return env.P.Refuse(refusal("usage", "usage: dcloud calls [--filter errors|slow] [--key tok_...] [--search text] [--limit N] [--page N] [--cursor c]"))
 		}
 		return withTarget(env, func(a *App) error {
 			var res struct {
@@ -178,7 +160,7 @@ func callsFlags(fs *flag.FlagSet) func(Env, []string) int {
 					RequestID  string `json:"request_id"`
 				} `json:"calls"`
 			}
-			q := pageQuery(*limit, *cursor, map[string]string{"filter": *filter, "key": *key, "q": *search})
+			q := pg.query(map[string]string{"filter": *filter, "key": *key, "q": *search})
 			return a.listPage("/projects/"+esc(a.prj)+"/api-calls"+q, &res, func() ([]string, [][]string, string) {
 				rows := [][]string{}
 				for _, c := range res.Calls {

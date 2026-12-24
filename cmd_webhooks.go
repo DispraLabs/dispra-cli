@@ -3,7 +3,6 @@ package main
 import (
 	"flag"
 	"fmt"
-	"net/url"
 	"strconv"
 	"strings"
 )
@@ -90,7 +89,7 @@ func eventNames(events []string) string {
 }
 
 const webhookUsage = "usage: dcloud webhook create <https://...> [--events a,b] | update <webhook> [--url https://...] [--events a,b|all] [--enabled on|off] | delete <webhook> | test <webhook> | " +
-	"deliveries [webhook] [--failed] [--event e] [--limit N] [--cursor c] | secret [--reveal | --rotate]"
+	"deliveries [webhook] [--failed] [--event e] [--limit N] [--page N] [--cursor c] | secret [--reveal | --rotate]"
 
 func webhookFlags(fs *flag.FlagSet) func(Env, []string) int {
 	to := fs.String("url", "", "update: a new https address")
@@ -98,8 +97,7 @@ func webhookFlags(fs *flag.FlagSet) func(Env, []string) int {
 	enabled := fs.String("enabled", "", "update: off pauses it, on starts it again")
 	failed := fs.Bool("failed", false, "deliveries: only those that were given up, of every webhook")
 	event := fs.String("event", "", "deliveries: only this event, of every webhook")
-	limit := fs.Int("limit", 50, "deliveries: how many (1 to 100)")
-	cursor := fs.String("cursor", "", "deliveries: the next page (next_cursor of the previous one)")
+	pg := pagingFlags(fs, 50, "deliveries: ")
 	reveal := fs.Bool("reveal", false, "secret: show the whole secret")
 	rotate := fs.Bool("rotate", false, "secret: replace it; the old one stops at once")
 	return func(env Env, args []string) int {
@@ -135,7 +133,7 @@ func webhookFlags(fs *flag.FlagSet) func(Env, []string) int {
 			case "secret":
 				return a.webhookSecret(*reveal, *rotate)
 			case "deliveries":
-				return a.webhookDeliveries(arg(args, 1), *failed, *event, *limit, *cursor)
+				return a.webhookDeliveries(arg(args, 1), *failed, *event, pg)
 			}
 			w, err := a.webhookByName(args[1])
 			if err != nil {
@@ -171,8 +169,7 @@ func webhookFlags(fs *flag.FlagSet) func(Env, []string) int {
 	}
 }
 
-func (a *App) webhookDeliveries(name string, failed bool, event string, limit int, cursor string) error {
-	q := url.Values{"limit": {strconv.Itoa(limit)}}
+func (a *App) webhookDeliveries(name string, failed bool, event string, pg paging) error {
 	path := "/projects/" + esc(a.prj) + "/webhook-deliveries"
 	if name != "" {
 		w, err := a.webhookByName(name)
@@ -181,11 +178,7 @@ func (a *App) webhookDeliveries(name string, failed bool, event string, limit in
 		}
 		path = "/projects/" + esc(a.prj) + "/webhooks/" + esc(w.Whk) + "/deliveries"
 	}
-	for k, v := range map[string]string{"cursor": cursor, "event": event, "state": map[bool]string{true: "failed"}[failed]} {
-		if v != "" {
-			q.Set(k, v)
-		}
-	}
+	q := pg.query(map[string]string{"event": event, "state": map[bool]string{true: "failed"}[failed]})
 	var res struct {
 		Deliveries []struct {
 			At         string `json:"at"`
@@ -197,7 +190,7 @@ func (a *App) webhookDeliveries(name string, failed bool, event string, limit in
 			ErrorKind  string `json:"error_kind"`
 		} `json:"deliveries"`
 	}
-	return a.listPage(path+"?"+q.Encode(), &res, func() ([]string, [][]string, string) {
+	return a.listPage(path+q, &res, func() ([]string, [][]string, string) {
 		rows := [][]string{}
 		for _, d := range res.Deliveries {
 			answer := d.ErrorKind

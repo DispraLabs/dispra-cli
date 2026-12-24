@@ -153,10 +153,10 @@ type depRef struct {
 }
 
 // decodeBoth reads an answer as its typed form (to show it) and as it came (to pass it on with --json, new fields included).
-// pagedRaw is a list page's data as it came, and its next cursor (metadata.pagination).
+// pagedRaw is a list page's data as it came, and its place (metadata.pagination).
 type pagedRaw struct {
-	data json.RawMessage
-	next string
+	data  json.RawMessage
+	place *api.Pagination
 }
 
 func (p *pagedRaw) UnmarshalJSON(b []byte) error {
@@ -164,9 +164,32 @@ func (p *pagedRaw) UnmarshalJSON(b []byte) error {
 	return nil
 }
 func (p *pagedRaw) SetMetadata(m api.Metadata) {
-	if m.Pagination != nil {
-		p.next = m.Pagination.NextCursor
+	p.place = m.Pagination
+}
+
+// both is the data typed, and as --json prints it: next_cursor and pagination beside the list.
+func (p *pagedRaw) both(typed any) map[string]any {
+	m := decodeBoth(p.data, typed)
+	if p.place != nil {
+		if p.place.NextCursor != "" {
+			m["next_cursor"] = p.place.NextCursor
+		}
+		m["pagination"] = p.place
 	}
+	return m
+}
+
+// list decodes the list named key into out.
+func (p *pagedRaw) list(key string, out any) error {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(p.data, &m); err != nil {
+		return err
+	}
+	b, err := json.Marshal(map[string]json.RawMessage{key: m[key]})
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, out)
 }
 
 func decodeBoth(raw json.RawMessage, typed any) map[string]any {
@@ -189,38 +212,18 @@ func withClient(env Env, fn func(a *App) error) int {
 // templatesFlags: dcloud templates [search words] [--tag t] lists Marketplace templates.
 func templatesFlags(fs *flag.FlagSet) func(Env, []string) int {
 	tag := fs.String("tag", "", "only templates with this tag")
-	limit := fs.Int("limit", 0, "at most this many (default: the server's)")
-	cursor := fs.String("cursor", "", "the next page (next_cursor of the previous one)")
+	pg := pagingFlags(fs, 0, "")
 	return func(env Env, args []string) int {
 		return withClient(env, func(a *App) error {
-			q := url.Values{}
-			if s := strings.TrimSpace(strings.Join(args, " ")); s != "" {
-				q.Set("q", s)
-			}
-			if *tag != "" {
-				q.Set("tag", *tag)
-			}
-			if *limit > 0 {
-				q.Set("limit", fmt.Sprint(*limit))
-			}
-			if *cursor != "" {
-				q.Set("cursor", *cursor)
-			}
-			path := "/marketplace/templates"
-			if len(q) > 0 {
-				path += "?" + q.Encode()
-			}
+			path := "/marketplace/templates" + pg.query(map[string]string{"q": strings.TrimSpace(strings.Join(args, " ")), "tag": *tag})
 			var raw pagedRaw
 			if err := a.get(path, &raw); err != nil {
 				return err
 			}
 			var res struct {
-				Templates  []listing `json:"templates"`
-				NextCursor string    `json:"next_cursor"`
+				Templates []listing `json:"templates"`
 			}
-			m := decodeBoth(raw.data, &res)
-			res.NextCursor = raw.next
-			m["next_cursor"] = raw.next
+			m := raw.both(&res)
 			if a.JSON {
 				if m["templates"] == nil {
 					m["templates"] = []any{}
@@ -237,9 +240,7 @@ func templatesFlags(fs *flag.FlagSet) func(Env, []string) int {
 				rows = append(rows, []string{t.Slug, t.Title, fmt.Sprint(t.Imports), dash(strings.Join(t.Tags, ",")), dash(t.Summary)})
 			}
 			a.table([]string{"TEMPLATE", "TITLE", "IMPORTS", "TAGS", "SUMMARY"}, rows)
-			if res.NextCursor != "" {
-				a.say("> More: dcloud templates --cursor %s", res.NextCursor)
-			}
+			a.sayPlace(raw.place)
 			a.say("> Read one: dcloud template <slug>\n> Import it: dcloud import <slug>")
 			return nil
 		})
