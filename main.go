@@ -115,6 +115,7 @@ func init() {
 		"projects":     {"projects", "your workspace's projects", noFlags(cmdProjects)},
 		"project":      {"project create <name> [--region india|us] | show <project> | update <project> [--name <new>] [--description <text>] | delete <project>", "create, show, change or delete a project", projectFlags},
 		"credits":      {"credits | credits warn <rupees>|off", "the workspace's credits, and when to warn that they are low", noFlags(cmdCredits)},
+		"partner":      {strings.TrimPrefix(partnerUsage, "usage: dcloud "), "for Dispra partners: what you earned, your customers, payouts and public page", partnerFlags},
 		"environments": {"environments", "the project's environments", noFlags(cmdEnvironments)},
 		"env":          {"env create <name> [--from <env>] | rename <environment> <new-name> | delete <environment>", "create an environment (copying another's services), rename or delete one", envFlags},
 		"activity":     {"activity [--all] [--limit N] [--page N] [--cursor c]", "what happened in the environment, or the project with --all", activityFlags},
@@ -187,6 +188,7 @@ var helpGroups = []struct {
 	{"Storage", []string{"volumes", "volume", "buckets", "bucket"}},
 	{"Webhooks and keys", []string{"webhooks", "webhook", "calls"}},
 	{"GitHub and templates", []string{"github", "templates", "template", "import", "imports"}},
+	{"Partner program", []string{"partner"}},
 	{"dcloud itself", []string{"whoami", "logout", "upgrade", "version", "agents", "api"}},
 }
 

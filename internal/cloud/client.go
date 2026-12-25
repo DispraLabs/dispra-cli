@@ -53,7 +53,16 @@ func (c *Client) sleep(d time.Duration) {
 	time.Sleep(d)
 }
 
-// Do calls method on /v1/cloud+path. A write gets one Idempotency-Key for all its attempts.
+// where is the address of a path: the Cloud API's, or for /partner/... the partner program's own (/v1/partner), which is about a person
+// and no workspace.
+func where(path string) string {
+	if strings.HasPrefix(path, "/partner/") {
+		return "/v1" + path
+	}
+	return "/v1/cloud" + path
+}
+
+// Do calls method on /v1/cloud+path (where). A write gets one Idempotency-Key for all its attempts.
 func (c *Client) Do(ctx context.Context, method, path string, body, out any) error {
 	var h http.Header
 	if method != "GET" {
@@ -69,7 +78,7 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 	}
 	refreshed := false
 	for attempt := 0; ; attempt++ {
-		err = c.API.DoHeader(ctx, method, "/v1/cloud"+path, body, out, tok, h)
+		err = c.API.DoHeader(ctx, method, where(path), body, out, tok, h)
 		var ae *api.Error
 		if !errors.As(err, &ae) {
 			return err

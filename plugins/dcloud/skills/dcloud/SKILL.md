@@ -86,6 +86,10 @@ Everything else the dashboard does has a command too:
 
 - Credits: `dcloud credits --json` shows the balance, how long it lasts and the low credit warning (amounts in paise). `dcloud credits warn 500`
   warns the owners below ₹500, `dcloud credits warn off` stops it. Change it only when the person asks.
+- Partner program: only for people who are Dispra partners, with their own sign-in (not a developer key). `dcloud partner --json` is what they
+  earned (paise), `dcloud partner customers`, `payouts` and `payout <id>` list the rest. Their public page: `dcloud partner page export page.json`,
+  edit the file (`about` and each section's `body` are Markdown), `dcloud partner page edit page.json`. Visitors see it only after
+  `dcloud partner page publish`: show the person the draft and ask first.
 - Deployments: `dcloud deployments <service>` lists them, `dcloud cancel <service>` stops the one under way. `dcloud activity` shows what
   happened in the environment.
 - Regions: `dcloud regions <service>`, `dcloud region add|remove <service> india|us` (it is billed in each region).
