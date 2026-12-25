@@ -9,17 +9,35 @@ import (
 	"github.com/DispraLabs/dispra-cli/internal/out"
 )
 
-var roleRank = map[string]int{"viewer": 1, "developer": 2, "admin": 3, "owner": 3}
+// caps are the levels a sign-in can be limited to.
+var caps = map[string]bool{"viewer": true, "developer": true, "admin": true}
 
 func notSignedIn(p out.Printer, msg string) int {
 	return p.Refuse(loginRequired(msg))
 }
 
-type member struct {
-	Usr     string `json:"usr"`
-	Name    string `json:"name"`
-	Email   string `json:"email"`
-	OrgRole string `json:"org_role"`
+// roleGrant is a role and what it allows.
+type roleGrant struct {
+	Role        string   `json:"role"` // a default role, member, or a custom role's id
+	Name        string   `json:"role_name"`
+	Permissions []string `json:"permissions"`
+}
+
+type projectGrant struct {
+	roleGrant
+	Environments map[string]roleGrant `json:"environments,omitempty"` // for someone with a role in some environments only
+}
+
+// me is the server's answer to who the sign-in is: Access is what the person may do in the sign-in's workspace, as far as this sign-in
+// goes; nil when they are no longer in it.
+type me struct {
+	UserID string `json:"user_id"`
+	Name   string `json:"name"`
+	Email  string `json:"email"`
+	Access *struct {
+		roleGrant
+		Projects map[string]projectGrant `json:"projects"`
+	} `json:"access"`
 }
 
 // Whoami asks the server who the stored credential is now (it does not trust
@@ -33,40 +51,39 @@ func Whoami(ctx context.Context, p out.Printer, c api.Client, s creds.Store) int
 	if err != nil {
 		return sessionErr(p, err)
 	}
-	var data struct {
-		Members []member `json:"members"`
-	}
-	path := "/v1/cloud/orgs/" + cr.OrgID + "/members"
-	err = c.Do(ctx, "GET", path, nil, &data, tok)
+	var m me
+	err = c.Do(ctx, "GET", "/v1/cloud/me", nil, &m, tok)
 	var ae *api.Error
 	if errors.As(err, &ae) && ae.Status == 401 {
 		if tok, err = creds.Refresh(ctx, s, c, tok); err != nil {
 			return sessionErr(p, err)
 		}
-		err = c.Do(ctx, "GET", path, nil, &data, tok)
+		err = c.Do(ctx, "GET", "/v1/cloud/me", nil, &m, tok)
 	}
 	if err != nil {
 		return p.Refuse(out.Refusal{Status: "refused", Code: "whoami_failed", Message: err.Error()})
 	}
-	sub, rcap := creds.Claims(tok)
-	for _, m := range data.Members {
-		if m.Usr != sub {
-			continue
-		}
-		eff := rcap
-		if roleRank[eff] == 0 {
-			eff = "viewer"
-		}
-		if !p.JSON {
-			p.Card(m.Name, []out.Field{{Name: "Email", Value: m.Email}, {Name: "User ID", Value: m.Usr}, {Name: "Workspace ID", Value: cr.OrgID}, {Name: "Workspace role", Value: title(m.OrgRole)}, {Name: "This sign-in", Value: title(eff) + " access"}})
-			return 0
-		}
-		p.Result(map[string]any{"status": "ok",
-			"user": map[string]string{"id": m.Usr, "name": m.Name, "email": m.Email},
-			"org":  map[string]string{"id": cr.OrgID}, "org_role": m.OrgRole, "role_cap": rcap, "effective_role": eff})
+	if m.Access == nil {
+		return p.Refuse(out.Refusal{Status: "refused", Code: "member_not_found", Message: "This login is not a member of its workspace."})
+	}
+	_, rcap := creds.Claims(tok)
+	eff := rcap
+	if !caps[eff] {
+		eff = "viewer"
+	}
+	if !p.JSON {
+		p.Card(m.Name, []out.Field{{Name: "Email", Value: m.Email}, {Name: "User ID", Value: m.UserID}, {Name: "Workspace ID", Value: cr.OrgID}, {Name: "Workspace role", Value: m.Access.Name}, {Name: "This sign-in", Value: title(eff) + " access"}})
 		return 0
 	}
-	return p.Refuse(out.Refusal{Status: "refused", Code: "member_not_found", Message: "This login is not a member of its organization."})
+	orgRole := "member"
+	if m.Access.Role == "owner" {
+		orgRole = "owner"
+	}
+	p.Result(map[string]any{"status": "ok",
+		"user": map[string]string{"id": m.UserID, "name": m.Name, "email": m.Email},
+		"org":  map[string]string{"id": cr.OrgID}, "org_role": orgRole, "role_cap": rcap, "effective_role": eff,
+		"access": m.Access})
+	return 0
 }
 
 func sessionErr(p out.Printer, err error) int {
