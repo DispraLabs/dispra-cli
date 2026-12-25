@@ -18,8 +18,17 @@ with `DCLOUD_INSTALL_DIR=...`:
 
     curl -fsSL https://dispralabs.com/downloads/dcloud-cli.sh | DCLOUD_VERSION=1.0.0 sh
 
-Windows: download `dcloud_windows_amd64.zip` (or `_arm64`) from the [latest release](https://github.com/DispraLabs/dispra-cli/releases/latest)
-and put `dcloud.exe` on your `PATH`.
+Windows, in PowerShell (no administrator needed; open a new terminal afterwards):
+
+    $dir = "$env:LOCALAPPDATA\Programs\dcloud"
+    $arch = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "amd64" }
+    $url = "https://github.com/DispraLabs/dispra-cli/releases/latest/download/dcloud_windows_$arch.zip"
+    Invoke-WebRequest $url -OutFile "$env:TEMP\dcloud.zip"
+    Expand-Archive "$env:TEMP\dcloud.zip" $dir -Force
+    $path = [Environment]::GetEnvironmentVariable("Path", "User")
+    [Environment]::SetEnvironmentVariable("Path", "$path;$dir", "User")
+
+Or download the zip from the [latest release](https://github.com/DispraLabs/dispra-cli/releases/latest) and put `dcloud.exe` on your `PATH`.
 
 Upgrade with `dcloud upgrade` (the latest release) or `dcloud upgrade 1.0.0` (a given version): it downloads the release for your
 system, checks it against `checksums.txt` and replaces itself. A Homebrew install says to run `brew upgrade dcloud` instead.
@@ -31,7 +40,16 @@ agent mode or CI, or with `DCLOUD_NO_UPDATE_CHECK=1`.
 
     dcloud logout                                      # ends the session and removes the sign-in (from the keychain, or the folder below)
     brew uninstall dcloud                              # or, after the install script: rm "$(which dcloud)"
-    rm -rf ~/Library/Application\ Support/dcloud       # macOS; Linux: ~/.config/dcloud, Windows: %AppData%\dcloud
+    rm -rf ~/Library/Application\ Support/dcloud       # macOS; Linux: ~/.config/dcloud
+
+Windows, in PowerShell:
+
+    dcloud logout
+    $dir = "$env:LOCALAPPDATA\Programs\dcloud"
+    Remove-Item $dir -Recurse
+    Remove-Item "$env:APPDATA\dcloud" -Recurse
+    $path = [Environment]::GetEnvironmentVariable("Path", "User") -split ";" | Where-Object { $_ -ne $dir }
+    [Environment]::SetEnvironmentVariable("Path", ($path -join ";"), "User")
 
 Projects keep running and `dcloud.yaml` files stay.
 
