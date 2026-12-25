@@ -11,6 +11,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -299,7 +300,7 @@ func checkVersion(raw []byte) error {
 			return nil
 		}
 	case string:
-		if v == fmt.Sprint(Version) {
+		if n, err := strconv.ParseFloat(v, 64); err == nil && n == Version {
 			return nil
 		}
 	}

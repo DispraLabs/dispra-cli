@@ -6,7 +6,7 @@ import (
 )
 
 func TestVersion(t *testing.T) {
-	for _, ok := range []string{"services: {}\n", "version: 1\nservices: {}\n", "version: \"1\"\nservices: {}\n", "version: 1.0\nservices: {}\n", "version:\nservices: {}\n"} {
+	for _, ok := range []string{"services: {}\n", "version: 1\nservices: {}\n", "version: \"1\"\nservices: {}\n", "version: 1.0\nservices: {}\n", "version: \"1.0\"\nservices: {}\n", "version:\nservices: {}\n"} {
 		if _, err := Parse([]byte(ok)); err != nil {
 			t.Errorf("%q: %v", ok, err)
 		}
