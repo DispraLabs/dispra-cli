@@ -502,9 +502,10 @@ func TestScaleAutoscale(t *testing.T) {
 	if len(f.called("PATCH")) != 0 {
 		t.Fatal("showing changed something")
 	}
-	// refused before any request: empty, below 0, 100 and above, not whole, down not below up, a bad switch, too little memory
+	// refused before any request: empty, below 0, 100 and above, not whole, down not below up, a bad switch, too little memory, more than one server takes
 	for _, bad := range [][]string{{"--scale-up-at", ""}, {"--scale-up-at=-1"}, {"--scale-up-at", "100"}, {"--scale-down-at", "50.5"}, {"--scale-down-at", "90"},
-		{"--scale-up-at", "40", "--scale-down-at", "40"}, {"--autoscale", "maybe"}, {"--min-memory", "128Mi"}, {"--memory", "64Mi"}} {
+		{"--scale-up-at", "40", "--scale-down-at", "40"}, {"--autoscale", "maybe"}, {"--min-memory", "128Mi"}, {"--memory", "64Mi"},
+		{"--cpu", "12001m"}, {"--cpu", "13"}, {"--memory", "97Gi"}, {"--min-memory", "97Gi"}} {
 		if code, out, errOut := f.dcloud(t, append([]string{"scale", "api"}, bad...)...); code == 0 {
 			t.Errorf("%v: exit 0 %q %q", bad, out, errOut)
 		}
