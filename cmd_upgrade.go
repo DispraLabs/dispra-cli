@@ -4,9 +4,10 @@ package main
 // release's checksums.txt, the same files the install script uses. A Homebrew install is upgraded by Homebrew (brew upgrade dcloud), so
 // upgrade says so instead of replacing a file brew owns.
 //
-// The update notice: at most once a day dcloud looks up the latest release in the background (a 3 s budget, never delaying a command) and
-// remembers it in <config dir>/dcloud/update-check.json. When a person runs a command in a terminal and the remembered release is newer,
-// one line on stderr says so. Never with --json, in agent mode or with DCLOUD_NO_UPDATE_CHECK=1.
+// The upgrade reminder: every 6 hours at most, dcloud looks up the latest release beside a command (a 3 s budget) and remembers it in
+// <config dir>/dcloud/update-check.json. While that release is newer than this dcloud, one quiet line on stderr says so after every 5th to
+// 7th command (a new random count each time). Only for a person at a terminal: never with --json, in a pipe, in agent mode, in CI or with
+// DCLOUD_NO_UPDATE_CHECK=1.
 
 import (
 	"archive/tar"
@@ -22,6 +23,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -63,7 +65,7 @@ func cmdUpgrade(env Env, args []string, checkOnly bool) int {
 		return env.P.Refuse(out.Refusal{Status: "refused", Code: "release_lookup_failed", Message: "could not look up the latest release: " + err.Error(),
 			Action: "Try again, or download it from " + releasesURL + "/latest"})
 	}
-	saveUpdateCheck(latest)
+	saveUpdateCheck(updateCheck{CheckedAt: time.Now().UTC(), Latest: latest})
 	target := want
 	if target == "" {
 		target = latest
@@ -306,11 +308,14 @@ func newerThan(a, b string) bool {
 	return false
 }
 
-// ---- the update notice
+// ---- the upgrade reminder
+
+const updateCheckEvery = 6 * time.Hour
 
 type updateCheck struct {
-	CheckedAt time.Time `json:"checked_at"`
+	CheckedAt time.Time `json:"checked_at"` // the last lookup, also one that failed: offline, a command must not wait for it every time
 	Latest    string    `json:"latest"`
+	RemindIn  int       `json:"remind_in,omitempty"` // commands left until the reminder; 0 when no count has started
 }
 
 // updateCheckPath is a variable so tests use a temporary folder.
@@ -332,43 +337,79 @@ func loadUpdateCheck() updateCheck {
 	return u
 }
 
-func saveUpdateCheck(latest string) {
+func saveUpdateCheck(u updateCheck) {
 	p := updateCheckPath()
 	if p == "" {
 		return
 	}
 	_ = os.MkdirAll(filepath.Dir(p), 0o700)
-	b, _ := json.Marshal(updateCheck{CheckedAt: time.Now().UTC(), Latest: latest})
+	b, _ := json.Marshal(u)
 	_ = os.WriteFile(p, b, 0o600)
 }
 
-// updateNotice runs beside a person's command: it prints the line for a newer release it already knows of, and refreshes what it knows
-// at most once a day. The returned function waits (up to 3 s) for that refresh so a short command doesn't cut it off; the command's own
-// output is never held back by it.
-func updateNotice(env Env, cmdName string, w io.Writer) func() {
-	if env.JSON || env.AgentMode || cmdName == "upgrade" || version == "dev" || env.Getenv("DCLOUD_NO_UPDATE_CHECK") != "" || env.Getenv("CI") != "" {
+// remindAfter is how many commands pass until the next reminder: 5, 6 or 7.
+func remindAfter() int { return 5 + rand.IntN(3) }
+
+// upgradeReminder runs beside a person's command and looks up the latest release when the last lookup is old. The returned function is
+// called after the command: it waits (up to 3 s) for that lookup, counts the command, and prints the reminder when its turn has come, so
+// that it is always below the command's own output.
+func upgradeReminder(env Env, cmdName string, w io.Writer) func() {
+	if env.JSON || env.AgentMode || !env.P.ErrLook.Fancy || cmdName == "upgrade" || version == "dev" ||
+		env.Getenv("DCLOUD_NO_UPDATE_CHECK") != "" || env.Getenv("CI") != "" {
 		return func() {}
 	}
-	u := loadUpdateCheck()
-	if newerThan(u.Latest, version) {
-		fmt.Fprintln(w, env.P.ErrLook.Dim(fmt.Sprintf("dcloud %s is available (you have %s): run dcloud upgrade", u.Latest, version)))
+	var found chan string
+	if time.Since(loadUpdateCheck().CheckedAt) >= updateCheckEvery {
+		found = make(chan string, 1)
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			v, _ := latestRelease(ctx)
+			found <- v
+		}()
 	}
-	if time.Since(u.CheckedAt) < 24*time.Hour {
-		return func() {}
-	}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		if v, err := latestRelease(ctx); err == nil {
-			saveUpdateCheck(v)
-		}
-	}()
 	return func() {
-		select {
-		case <-done:
-		case <-time.After(3 * time.Second):
+		before := loadUpdateCheck() // read now: another dcloud may have counted while this command ran
+		u := before
+		if found != nil {
+			select {
+			case v := <-found:
+				if v != "" {
+					u.Latest = v
+				}
+			case <-time.After(3 * time.Second):
+			}
+			u.CheckedAt = time.Now().UTC()
+		}
+		remind := false
+		if !newerThan(u.Latest, version) {
+			u.RemindIn = 0
+		} else {
+			if u.RemindIn < 1 {
+				u.RemindIn = remindAfter()
+			}
+			if u.RemindIn--; u.RemindIn == 0 {
+				remind = true
+				u.RemindIn = remindAfter()
+			}
+		}
+		if u != before {
+			saveUpdateCheck(u)
+		}
+		if remind {
+			l := env.P.ErrLook
+			fmt.Fprintf(w, "\n%s %s %s\n", l.Dim(fmt.Sprintf("✦ A new dcloud is out: %s (you're on %s). Run", u.Latest, version)),
+				l.Cyan(upgradeCommand()), l.Dim("to get the latest features and fixes."))
 		}
 	}
+}
+
+// upgradeCommand is what upgrades this dcloud: Homebrew upgrades the one it installed.
+func upgradeCommand() string {
+	if exe, err := os.Executable(); err == nil {
+		if exe, err = filepath.EvalSymlinks(exe); err == nil && isHomebrew(exe) {
+			return "brew upgrade dcloud"
+		}
+	}
+	return "dcloud upgrade"
 }
