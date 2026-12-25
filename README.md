@@ -34,6 +34,7 @@ and, in a terminal, prints one line when there is one; never with `--json`, in a
     dcloud deploy --wait      # deploy and follow it until it is live
     dcloud delete <service>   # delete a service for good (asks first; its volumes stay)
     dcloud projects           # the workspace's projects; dcloud project create|show|update|delete works on them
+    dcloud credits            # the workspace's credits; dcloud credits warn 500 sets when it is warned that they are low
     dcloud help               # every command
 
 `dcloud.yaml` says which project and environment a folder works in. Every command run in that folder, or below it, uses them:

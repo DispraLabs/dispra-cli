@@ -1,6 +1,6 @@
 // Command dcloud is the Dispra Cloud CLI, for people and for AI agents: everything inside a project of a workspace (services, deployments,
-// logs, shells, variables, volumes, buckets, domains, environments, and dcloud.yaml), and the projects themselves. People, billing and workspace
-// settings are the dashboard's.
+// logs, shells, variables, volumes, buckets, domains, environments, and dcloud.yaml), the projects themselves, and the
+// workspace's credits. People, buying credits and workspace settings are the dashboard's.
 package main
 
 import (
@@ -114,6 +114,7 @@ func init() {
 		"delete":       {"delete <service>", "delete a service for good, with its variables and addresses (asks first; its volumes are kept)", noFlags(cmdDelete)},
 		"projects":     {"projects", "your workspace's projects", noFlags(cmdProjects)},
 		"project":      {"project create <name> [--region india|us] | show <project> | update <project> [--name <new>] [--description <text>] | delete <project>", "create, show, change or delete a project", projectFlags},
+		"credits":      {"credits | credits warn <rupees>|off", "the workspace's credits, and when to warn that they are low", noFlags(cmdCredits)},
 		"environments": {"environments", "the project's environments", noFlags(cmdEnvironments)},
 		"env":          {"env create <name> [--from <env>] | rename <environment> <new-name> | delete <environment>", "create an environment (copying another's services), rename or delete one", envFlags},
 		"activity":     {"activity [--all] [--limit N] [--page N] [--cursor c]", "what happened in the environment, or the project with --all", activityFlags},
@@ -178,7 +179,7 @@ var helpGroups = []struct {
 	commands []string
 }{
 	{"Start", []string{"login", "init", "deploy", "status", "open"}},
-	{"Projects and environments", []string{"projects", "project", "environments", "env", "groups", "group", "activity"}},
+	{"Projects and environments", []string{"projects", "project", "environments", "env", "groups", "group", "activity", "credits"}},
 	{"Services", []string{"services", "deployments", "redeploy", "rollback", "cancel", "restart", "stop", "start", "settings", "scale", "regions", "region", "gpus", "delete", "service"}},
 	{"See what runs", []string{"logs", "metrics", "ssh"}},
 	{"dcloud.yaml and variables", []string{"plan", "apply", "config", "vars"}},
