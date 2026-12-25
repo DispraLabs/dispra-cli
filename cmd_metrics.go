@@ -77,11 +77,21 @@ type metrics struct {
 		State  string       `json:"state"`
 		Since  string       `json:"since"`
 		Latest *metricPoint `json:"latest"`
+		Disk   *struct {
+			T          string `json:"t"`
+			UsedBytes  int64  `json:"used_bytes"`
+			QuotaBytes int64  `json:"quota_bytes"`
+		} `json:"disk,omitempty"` // its temporary disk
 	} `json:"replicas"`
 	Disk *struct {
 		UsedBytes int64 `json:"used_bytes"`
 		SizeBytes int64 `json:"size_bytes"`
-	} `json:"disk"`
+	} `json:"disk"` // its volumes
+	ReplicaDisk *struct {
+		UsedBytes  *int64           `json:"used_bytes"`
+		QuotaBytes *int64           `json:"quota_bytes"`
+		Series     []map[string]any `json:"series,omitempty"`
+	} `json:"replica_disk,omitempty"` // the live replicas' temporary disk together
 	Requests *struct {
 		Series  []map[string]any `json:"series"`
 		Summary requestSummary   `json:"summary"`
@@ -113,8 +123,11 @@ func printMetrics(a *App, name, rng string, m metrics) {
 		rows = append(rows, out.Field{Name: "Memory (peak)", Gauge: pct(float64(peak), float64(memLimit)), Value: human(peak) + ofLimit(float64(peak), float64(memLimit), human(memLimit))})
 		rows = append(rows, out.Field{Name: "Network out (newest minute)", Value: human(int64(last.EgressBps)) + "/s"})
 	}
+	if d := m.ReplicaDisk; d != nil && d.UsedBytes != nil && d.QuotaBytes != nil {
+		rows = append(rows, out.Field{Name: "Disk (all replicas)", Gauge: pct(float64(*d.UsedBytes), float64(*d.QuotaBytes)), Value: human(*d.UsedBytes) + ofLimit(float64(*d.UsedBytes), float64(*d.QuotaBytes), human(*d.QuotaBytes))})
+	}
 	if m.Disk != nil {
-		rows = append(rows, out.Field{Name: "Disk", Gauge: pct(float64(m.Disk.UsedBytes), float64(m.Disk.SizeBytes)), Value: human(m.Disk.UsedBytes) + ofLimit(float64(m.Disk.UsedBytes), float64(m.Disk.SizeBytes), human(m.Disk.SizeBytes))})
+		rows = append(rows, out.Field{Name: "Volumes", Gauge: pct(float64(m.Disk.UsedBytes), float64(m.Disk.SizeBytes)), Value: human(m.Disk.UsedBytes) + ofLimit(float64(m.Disk.UsedBytes), float64(m.Disk.SizeBytes), human(m.Disk.SizeBytes))})
 	}
 	if r := m.Requests; r != nil {
 		s := r.Summary
