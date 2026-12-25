@@ -59,10 +59,11 @@ Check with `dcloud status --json`: it answers the services, or a refusal that sa
 4. On failure, read why:
    - the build: `dcloud logs <service> --build <dep_...> --json`
    - the running service (crashes, failed health checks): `dcloud logs <service> --no-follow -n 200 --json`
+   - every service of the environment, build logs and live logs together: `dcloud logs -n 200 --json`
    - search: `dcloud logs <service> --page --search "error" --json`
 5. Fix the cause in the code or configuration, push, and deploy again. Stop after a few failed attempts and tell the person what you found.
 
-`dcloud logs` without `--no-follow`, `--page` or `--build` follows the live log forever: don't run it that way.
+`dcloud logs <service>` without `--no-follow`, `--page` or `--build` follows the live log forever: don't run it that way.
 
 Is it healthy and how busy is it: `dcloud metrics <service> [--range 1h|3h|24h|7d|30d] --json` gives CPU, memory and network per
 replica against its limits, and the requests, errors and p50/p95 latency the edges counted.

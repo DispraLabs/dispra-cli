@@ -155,8 +155,17 @@ func TestLogsPage(t *testing.T) {
 	if code != 0 || strings.Count(out, "\n") != 1 || !strings.Contains(out, `"next_cursor":"c2"`) {
 		t.Errorf("json page: exit %d %q", code, out)
 	}
-	if c := f.called("GET /v1/cloud/projects/prj_1/logs")[1]; !strings.Contains(c, "cursor=c2") || strings.Contains(c, "svc=") {
+	if c := f.called("GET /v1/cloud/projects/prj_1/logs")[1]; !strings.Contains(c, "cursor=c2") || strings.Contains(c, "svc=") || strings.Contains(c, "phase=") {
 		t.Errorf("environment page call %s", c)
+	}
+
+	// the whole environment: build and live lines, each with its service
+	f.on("GET /v1/cloud/projects/prj_1/logs", map[string]any{"items": []any{
+		map[string]any{"ts": "2026-12-01T10:00:02Z", "level": "info", "message": "listening", "service": "api", "tags": map[string]any{"phase": "live"}},
+		map[string]any{"ts": "2026-12-01T10:00:01Z", "level": "info", "message": "compiled", "service": "web", "tags": map[string]any{"phase": "build"}},
+	}})
+	if code, out, _ = f.dcloud(t, "logs"); code != 0 || !strings.Contains(out, "web (build) compiled") || !strings.Contains(out, "api listening") {
+		t.Errorf("environment page: exit %d %q", code, out)
 	}
 
 	if code, _, _ := f.dcloud(t, "logs", "api", "-n", "751"); code != 1 {
