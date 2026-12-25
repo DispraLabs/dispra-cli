@@ -72,8 +72,8 @@ type fake struct {
 	pollTimes []time.Time
 	tokenFn   func(n int, w http.ResponseWriter)
 	refresh   func(w http.ResponseWriter)
-	members   func(w http.ResponseWriter, r *http.Request)
-	auth      []string // Authorization headers seen on members
+	me        func(w http.ResponseWriter, r *http.Request)
+	auth      []string // Authorization headers seen on /me
 	signout   int
 }
 
@@ -84,6 +84,12 @@ func jsonOut(w http.ResponseWriter, code int, v any) {
 
 func pendingResp(w http.ResponseWriter) {
 	jsonOut(w, 400, map[string]any{"data": nil, "code": "AUTHORIZATION_PENDING", "message": "Waiting.", "metadata": map[string]any{}})
+}
+
+// meAs is what /me answers for someone with the role in the sign-in's workspace.
+func meAs(role, name string) map[string]any {
+	return map[string]any{"user_id": "usr1", "name": "Ann", "email": "a@b.c",
+		"access": map[string]any{"role": role, "role_name": name, "permissions": []string{"projects.view"}, "projects": map[string]any{}}}
 }
 
 func newFake(t *testing.T) *fake {
@@ -125,17 +131,15 @@ func newFake(t *testing.T) *fake {
 		f.mu.Unlock()
 		jsonOut(w, 200, map[string]any{"data": map[string]any{}})
 	})
-	mux.HandleFunc("/v1/cloud/orgs/org1/members", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/v1/cloud/me", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.auth = append(f.auth, r.Header.Get("Authorization"))
 		f.mu.Unlock()
-		if f.members != nil {
-			f.members(w, r)
+		if f.me != nil {
+			f.me(w, r)
 			return
 		}
-		jsonOut(w, 200, map[string]any{"data": map[string]any{"members": []map[string]any{
-			{"usr": "other", "org_role": "viewer"},
-			{"usr": "usr1", "name": "Ann", "email": "a@b.c", "org_role": "admin"}}}})
+		jsonOut(w, 200, map[string]any{"data": meAs("admin", "Admin")})
 	})
 	f.srv = httptest.NewServer(mux)
 	t.Cleanup(f.srv.Close)
@@ -390,22 +394,24 @@ func TestWhoamiAsksServer(t *testing.T) {
 	st := newMem()
 	seed(f, st, time.Hour) // fresh cache, still calls the server
 	rejected := true
-	f.members = func(w http.ResponseWriter, r *http.Request) {
+	f.me = func(w http.ResponseWriter, r *http.Request) {
 		if rejected {
 			rejected = false
 			jsonOut(w, 401, map[string]any{"data": nil, "code": "AUTH_REQUIRED", "message": "Sign in.", "metadata": map[string]any{}})
 			return
 		}
-		jsonOut(w, 200, map[string]any{"data": map[string]any{"members": []map[string]any{
-			{"usr": "usr1", "name": "Ann", "email": "a@b.c", "org_role": "admin"}}}})
+		jsonOut(w, 200, map[string]any{"data": meAs("rol_1", "Release manager")})
 	}
 	code, ls := whoami(t, f, st)
 	if code != 0 || len(f.auth) != 2 {
 		t.Fatalf("%d %v auth=%v", code, ls, f.auth)
 	}
 	r := ls[0]
-	// refreshed token carries rcap developer; own role admin -> effective developer
-	if r["org_role"] != "admin" || r["role_cap"] != "developer" || r["effective_role"] != "developer" {
+	// refreshed token carries rcap developer; a custom role is a member's
+	if a := r["access"].(map[string]any); a["role_name"] != "Release manager" || a["permissions"].([]any)[0] != "projects.view" {
+		t.Fatalf("%v", r)
+	}
+	if r["org_role"] != "member" || r["role_cap"] != "developer" || r["effective_role"] != "developer" {
 		t.Fatalf("%v", r)
 	}
 
@@ -413,7 +419,7 @@ func TestWhoamiAsksServer(t *testing.T) {
 	f2 := newFake(t)
 	st2 := newMem()
 	seed(f2, st2, time.Hour)
-	f2.members = func(w http.ResponseWriter, r *http.Request) {
+	f2.me = func(w http.ResponseWriter, r *http.Request) {
 		jsonOut(w, 401, map[string]any{"data": nil, "code": "AUTH_REQUIRED", "message": "Sign in.", "metadata": map[string]any{}})
 	}
 	f2.refresh = func(w http.ResponseWriter) {
@@ -535,8 +541,8 @@ func TestWhoamiOrgRolesAndCaps(t *testing.T) {
 				cr, _ := st.Load(api.Origin(f.srv.URL))
 				cr.AccessToken = jwt("usr1", cap)
 				_ = st.Save(api.Origin(f.srv.URL), cr)
-				f.members = func(w http.ResponseWriter, r *http.Request) {
-					jsonOut(w, 200, map[string]any{"data": map[string]any{"members": []map[string]any{{"usr": "usr1", "org_role": role}}}})
+				f.me = func(w http.ResponseWriter, r *http.Request) {
+					jsonOut(w, 200, map[string]any{"data": meAs(role, "")})
 				}
 				code, result := whoami(t, f, st)
 				want := cap
@@ -548,6 +554,25 @@ func TestWhoamiOrgRolesAndCaps(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestWhoamiPrintsTheRole(t *testing.T) {
+	f, st := newFake(t), newMem()
+	seed(f, st, time.Hour)
+	f.me = func(w http.ResponseWriter, r *http.Request) {
+		jsonOut(w, 200, map[string]any{"data": meAs("rol_1", "Release manager")})
+	}
+	var so, se bytes.Buffer
+	if code := Whoami(context.Background(), out.Printer{Out: &so, Err: &se}, f.client(), st); code != 0 || !strings.Contains(so.String(), "Release manager") {
+		t.Fatalf("%d %s%s", code, so.String(), se.String())
+	}
+	// someone who left the workspace: /me has no access
+	f.me = func(w http.ResponseWriter, r *http.Request) {
+		jsonOut(w, 200, map[string]any{"data": map[string]any{"user_id": "usr1", "name": "Ann"}})
+	}
+	if code, ls := whoami(t, f, st); code == 0 || ls[0]["code"] != "MEMBER_NOT_FOUND" && ls[0]["code"] != "member_not_found" {
+		t.Fatalf("%d %v", code, ls)
 	}
 }
 
