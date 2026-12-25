@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"path"
+	"strconv"
 	"strings"
 
 	"github.com/DispraLabs/dispra-cli/internal/out"
@@ -25,6 +26,7 @@ type serviceSettings struct {
 	RestartPolicy string   `json:"restart_policy"`
 	MaxRestarts   flexNum  `json:"max_restarts"`
 	HealthPath    string   `json:"healthcheck_path"`
+	HealthPort    flexNum  `json:"healthcheck_port"`
 }
 
 // settingsFlags: `dcloud settings <service>` shows where a service comes from and how it is built and started; with flags it changes only what
@@ -39,6 +41,7 @@ func settingsFlags(fs *flag.FlagSet) func(Env, []string) int {
 	build := fs.String("build-command", "", "the build command, with railpack (empty: detected)")
 	start := fs.String("start-command", "", "the start command (empty: the image's)")
 	health := fs.String("health-path", "", "the health check path, like /healthz (empty: a TCP check)")
+	healthPort := fs.String("health-port", "", "the port the health check goes to, 1 to 65535 (empty: the port of the web address)")
 	restart := fs.String("restart", "", "when it stops: always, on-failure or never")
 	maxRestarts := fs.Int("max-restarts", 0, "restarts in a row before it stays stopped, 0 to 100 (0 is the default, 10)")
 	redeploy := fs.Bool("redeploy", false, "deploy now when the change needs it")
@@ -56,6 +59,15 @@ func settingsFlags(fs *flag.FlagSet) func(Env, []string) int {
 			{"start-command", "start_cmd", start}, {"health-path", "healthcheck_path", health}} {
 			if given[x.flag] {
 				body[x.key] = strings.TrimSpace(*x.v)
+			}
+		}
+		if given["health-port"] {
+			if v := strings.TrimSpace(*healthPort); v == "" {
+				body["healthcheck_port"] = nil
+			} else if n, err := strconv.Atoi(v); err != nil || n < 1 || n > 65535 {
+				return env.P.Refuse(refusal("invalid_healthcheck_port", "--health-port is a port from 1 to 65535, or empty."))
+			} else {
+				body["healthcheck_port"] = n
 			}
 		}
 		if given["watch-paths"] {
@@ -207,7 +219,11 @@ func (a *App) showSettings(svc service, set serviceSettings) error {
 		}
 	}
 	add("Start", firstNonEmpty(set.StartCmd, "the image's command"))
-	add("Health check", firstNonEmpty(set.HealthPath, "TCP"))
+	check := firstNonEmpty(set.HealthPath, "TCP")
+	if set.HealthPort > 0 {
+		check += fmt.Sprintf(" on port %d", int(set.HealthPort))
+	}
+	add("Health check", check)
 	restarts := strings.ReplaceAll(firstNonEmpty(set.RestartPolicy, "always"), "_", " ")
 	if set.RestartPolicy != "never" {
 		n := int(set.MaxRestarts)
