@@ -57,7 +57,7 @@ func cmdUpgrade(env Env, args []string, checkOnly bool) int {
 	if len(args) == 1 {
 		want = strings.TrimPrefix(strings.TrimSpace(args[0]), "v")
 		if _, ok := parseSemver(want); !ok {
-			return env.P.Refuse(out.Refusal{Status: "refused", Code: "invalid_version", Message: "not a version: " + args[0] + " (like 0.2.8)"})
+			return env.P.Refuse(out.Refusal{Status: "refused", Code: "invalid_version", Message: "not a version: " + args[0] + " (like 1.0.0)"})
 		}
 	}
 	latest, err := latestRelease(ctx)
