@@ -90,7 +90,7 @@ Everything else the dashboard does has a command too:
   happened in the environment.
 - Regions: `dcloud regions <service>`, `dcloud region add|remove <service> india|us` (it is billed in each region).
 - Environments: `dcloud env create|rename|delete`. Deleting one deletes everything in it for good.
-- Volumes: `dcloud volume show|update|attach|detach|backups|backup|restore|delete|undelete`.
+- Volumes: `dcloud volume show|update|attach|detach|backups|backup|restore|delete|undelete`. A deleted volume can be brought back for 7 days; `dcloud volume purge <vol_...>` destroys it and its backups at once, so run it only when the person asked for exactly that.
 - Webhooks: `dcloud webhooks`, `dcloud webhook create|update|delete|test|deliveries`. `dcloud webhook secret --reveal` prints a secret: only
   when the person asks. Calls made with developer keys: `dcloud calls --filter errors`.
 - Resource groups (the dashboard's sections): `dcloud groups`, `dcloud group create|rename|delete|move`.

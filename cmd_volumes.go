@@ -94,7 +94,7 @@ func cmdVolumes(env Env, _ []string) int {
 }
 
 const volumeUsage = "usage: dcloud volume create <name> --size 10Gi | show <name> | update <name> [--name <new>] [--size 20Gi] [--shrink] [--backups on|off] [--backup-every 6h] [--keep 14] | " +
-	"attach <name> <service> <path> | detach <name> <service> | backups <name> | backup <name> | restore <name> <bkp_...> [--in-place] | delete <name> | undelete <vol_...>"
+	"attach <name> <service> <path> | detach <name> <service> | backups <name> | backup <name> | restore <name> <bkp_...> [--in-place] | delete <name> | undelete <vol_...> | purge <vol_...>"
 
 // volumeFlags: what `dcloud volume` does with one volume.
 func volumeFlags(fs *flag.FlagSet) func(Env, []string) int {
@@ -106,7 +106,7 @@ func volumeFlags(fs *flag.FlagSet) func(Env, []string) int {
 	keep := fs.Int("keep", 0, "update: how many backups are kept, 1 to 365")
 	inPlace := fs.Bool("in-place", false, "restore: move the service that uses it onto the restored data (default: only make a new volume)")
 	return func(env Env, args []string) int {
-		want := map[string]int{"create": 2, "show": 2, "update": 2, "attach": 4, "detach": 3, "backups": 2, "backup": 2, "restore": 3, "delete": 2, "undelete": 2}[arg(args, 0)]
+		want := map[string]int{"create": 2, "show": 2, "update": 2, "attach": 4, "detach": 3, "backups": 2, "backup": 2, "restore": 3, "delete": 2, "undelete": 2, "purge": 2}[arg(args, 0)]
 		if want == 0 || len(args) != want || args[1] == "" {
 			return env.P.Refuse(refusal("usage", volumeUsage))
 		}
@@ -155,6 +155,9 @@ func volumeFlags(fs *flag.FlagSet) func(Env, []string) int {
 		}
 		if args[0] == "undelete" { // a deleted volume is found by its id, in any environment
 			return withApp(env, func(a *App) error { return a.volumeUndelete(args[1]) })
+		}
+		if args[0] == "purge" {
+			return withApp(env, func(a *App) error { return a.volumePurge(args[1]) })
 		}
 		return withTarget(env, func(a *App) error {
 			if args[0] == "create" {
@@ -281,7 +284,7 @@ func (a *App) volumeDelete(v volume) error {
 	if at, _ := res["purge_after"].(string); at != "" {
 		until = " until " + when(at)
 	}
-	return a.result(res, "Deleted %s.\n> Bring it back%s: dcloud volume undelete %s", v.Name, until, v.Vol)
+	return a.result(res, "Deleted %s.\n> Bring it back%s: dcloud volume undelete %s\n> Or delete it for good now: dcloud volume purge %s", v.Name, until, v.Vol, v.Vol)
 }
 
 func (a *App) volumeUndelete(vol string) error {
@@ -293,6 +296,29 @@ func (a *App) volumeUndelete(vol string) error {
 		return err
 	}
 	return a.result(v, "Brought back %s with its data.", firstNonEmpty(v.Name, vol))
+}
+
+// volumePurge deletes a volume that is already deleted for good, before its 7 days end.
+func (a *App) volumePurge(vol string) error {
+	if !strings.HasPrefix(vol, "vol_") {
+		return a.refuse("volume_id_required", "Give the deleted volume's id (vol_...): dcloud volumes and dcloud volume delete print it.")
+	}
+	var v volume
+	if err := a.do("GET", "/volumes/"+esc(vol), nil, &v); err != nil {
+		return err
+	}
+	name := firstNonEmpty(v.Name, vol)
+	if v.State != "soft_deleted" {
+		return a.refuse("volume_not_deleted", fmt.Sprintf("%s is not deleted. Delete it first: dcloud volume delete %s", name, name))
+	}
+	if err := a.confirm(fmt.Sprintf("Delete %s for good (%s used)? Its data and all its backups are destroyed now. This can't be undone.", name, human(v.UsedBytes))); err != nil {
+		return err
+	}
+	var res map[string]any
+	if err := a.doAdmin("Deleting a volume for good", "POST", "/volumes/"+esc(vol)+"/purge", map[string]any{"confirm": true}, &res); err != nil {
+		return err
+	}
+	return a.result(res, "Deleted %s for good, with its backups.", name)
 }
 
 func (a *App) volumeBackups(v volume) error {

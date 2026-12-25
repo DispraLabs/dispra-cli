@@ -122,6 +122,25 @@ func TestVolumeManage(t *testing.T) {
 	if code, _, _ := f.dcloud(t, "volume", "undelete", "data"); code == 0 {
 		t.Fatal("undelete by name")
 	}
+	// for good: only by id, only once it is deleted, only with a yes
+	f.on("GET /v1/cloud/volumes/vol_1", vol)
+	f.on("POST /v1/cloud/volumes/vol_1/purge", map[string]any{"vol": "vol_1", "status": "purged"})
+	for _, c := range [][]string{{"--yes", "volume", "purge", "data"}, {"--yes", "volume", "purge", "vol_1"}} {
+		if code, _, _ := f.dcloud(t, c...); code == 0 {
+			t.Fatalf("%v: exit 0", c)
+		}
+	}
+	gone := map[string]any{"vol": "vol_1", "name": "data", "size_bytes": 10 << 30, "state": "soft_deleted", "attachments": []any{}}
+	f.on("GET /v1/cloud/volumes/vol_1", gone)
+	if code, _, _ := f.dcloud(t, "--json", "volume", "purge", "vol_1"); code != 2 || len(f.called("POST /v1/cloud/volumes/vol_1/purge")) != 0 {
+		t.Fatal("purged without a yes")
+	}
+	if code, _, e := f.dcloud(t, "--yes", "volume", "purge", "vol_1"); code != 0 {
+		t.Fatalf("purge: %d %s", code, e)
+	}
+	if b := f.body(t, "POST /v1/cloud/volumes/vol_1/purge", 0); b["confirm"] != true {
+		t.Fatalf("purge body %v", b)
+	}
 }
 
 func TestGroups(t *testing.T) {
