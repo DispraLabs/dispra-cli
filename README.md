@@ -27,6 +27,14 @@ system, checks it against `checksums.txt` and replaces itself. A Homebrew instal
 background. When there is one, a line after every 5 to 7 commands reminds you, in a terminal only; never with `--json`, in a pipe, in
 agent mode or CI, or with `DCLOUD_NO_UPDATE_CHECK=1`.
 
+## Uninstall
+
+    dcloud logout                                      # ends the session and removes the sign-in (from the keychain, or the folder below)
+    brew uninstall dcloud                              # or, after the install script: rm "$(which dcloud)"
+    rm -rf ~/Library/Application\ Support/dcloud       # macOS; Linux: ~/.config/dcloud, Windows: %AppData%\dcloud
+
+Projects keep running and `dcloud.yaml` files stay.
+
 ## Get started
 
     dcloud login              # sign in through the browser
