@@ -156,6 +156,10 @@ func (a *App) deploymentEnded(name, svc, dep, state, code string, took time.Dura
 		a.done("%s", msg)
 		return
 	}
+	if code == "CAPACITY_UNAVAILABLE" || code == "GPU_CAPACITY_UNAVAILABLE" { // not the code's fault: its build log has nothing to say
+		a.P.Fail("%s can't be deployed right now, so %s did not go live. What is running stays as it is.\n> Please try again in 24 hours: dcloud deploy %s", name, dep, name)
+		return
+	}
 	why := strings.ReplaceAll(state, "_", " ")
 	if code != "" {
 		why += " (" + code + ")"
@@ -281,14 +285,20 @@ func lifecycleFlags(action string) func(*flag.FlagSet) func(Env, []string) int {
 	}
 }
 
+// The largest replica: what one bare metal server takes. The API refuses more too.
+const (
+	maxCPUMillis = 12000
+	maxMemoryMB  = 96 * 1024
+)
+
 // scaleFlags shows or changes a service's size per replica, its replicas and its memory autoscaling: one settings change, applied as
 // cloud-core applies it (replicas at the next deployment unless it says now; CPU, memory, raising disk and autoscaling at once). Without a
 // flag it prints what is in force. The autoscale values are checked here as the API checks them: a threshold is never empty, a whole
 // number from 0 to 99, and Scale down at stays below Scale up at.
 func scaleFlags(fs *flag.FlagSet) func(Env, []string) int {
-	cpu := fs.String("cpu", "", "CPU per replica: 0.5, 1, 500m")
-	mem := fs.String("memory", "", "memory per replica: 512Mi, 1Gi (with autoscaling on, the most it gives a replica)")
-	disk := fs.String("disk", "", "temporary disk per replica, whole Gi: 2Gi")
+	cpu := fs.String("cpu", "", "CPU per replica: 0.5, 1, 500m (at most 12 cores)")
+	mem := fs.String("memory", "", "memory per replica, 256Mi to 96Gi: 512Mi, 1Gi (with autoscaling on, the most it gives a replica)")
+	disk := fs.String("disk", "", "temporary disk per replica, whole Gi, 1Gi to 100Gi: 2Gi")
 	replicas := fs.Int("replicas", 0, "replicas in the project's region (1 to 100)")
 	auto := fs.String("autoscale", "", "memory autoscaling: on or off")
 	upAt := fs.String("scale-up-at", "", "Scale up at: % of memory, a whole number from 0 to 99 (default 85)")
@@ -321,6 +331,9 @@ func scaleFlags(fs *flag.FlagSet) func(Env, []string) int {
 				if !ok {
 					return a.refuse("invalid_cpu", "CPU is a number of cores (0.5, 1) or millicores (500m).")
 				}
+				if m > maxCPUMillis {
+					return a.refuse("invalid_cpu", fmt.Sprintf("CPU is at most %d cores per replica.", maxCPUMillis/1000))
+				}
 				body["cpu_millis"] = m
 			}
 			for _, x := range []struct {
@@ -335,6 +348,9 @@ func scaleFlags(fs *flag.FlagSet) func(Env, []string) int {
 				}
 				if (x.key == "memory_mb" || x.key == "autoscale_min_mb") && mb < 256 {
 					return a.refuse("invalid_size", x.what+" is at least 256Mi.")
+				}
+				if (x.key == "memory_mb" || x.key == "autoscale_min_mb") && mb > maxMemoryMB {
+					return a.refuse("invalid_size", fmt.Sprintf("%s is at most %dGi per replica.", x.what, maxMemoryMB/1024))
 				}
 				body[x.key] = mb
 			}

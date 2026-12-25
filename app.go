@@ -169,7 +169,7 @@ type fileTarget struct {
 }
 
 // findTarget reads which project and environment the dcloud.yaml at or above the current folder names; nil when there is no file. It reads
-// only those two keys, so that a mistake elsewhere in the file doesn't stop dcloud logs.
+// only those two keys and the version, so that a mistake elsewhere in the file doesn't stop dcloud logs.
 func findTarget() (*fileTarget, error) {
 	wd, _ := os.Getwd()
 	path, err := dconfig.Find(wd)

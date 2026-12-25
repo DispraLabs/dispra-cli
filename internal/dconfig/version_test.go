@@ -6,15 +6,15 @@ import (
 )
 
 func TestVersion(t *testing.T) {
-	for _, ok := range []string{"services: {}\n", "version: 1\nservices: {}\n", "version: \"1\"\nservices: {}\n", "version:\nservices: {}\n"} {
+	for _, ok := range []string{"services: {}\n", "version: 1\nservices: {}\n", "version: \"1\"\nservices: {}\n", "version: 1.0\nservices: {}\n", "version: \"1.0\"\nservices: {}\n", "version:\nservices: {}\n"} {
 		if _, err := Parse([]byte(ok)); err != nil {
 			t.Errorf("%q: %v", ok, err)
 		}
 	}
 	for text, want := range map[string]string{
 		"version: 2\napps: {}\n":     "Upgrade dcloud: dcloud upgrade", // not that apps is unknown
-		"version: 0\nservices: {}\n": "version is 1, not 0",
-		"version: \"3.8\"\n":         "version is 1, not 3.8",
+		"version: 0\nservices: {}\n": "no version 0 of the file: write version: 1",
+		"version: \"3.8\"\n":         "no version 3.8 of the file: write version: 1",
 		"version: 1\napps: {}\n":     "apps",
 	} {
 		if _, err := Parse([]byte(text)); err == nil || !strings.Contains(err.Error(), want) {
