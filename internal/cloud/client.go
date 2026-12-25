@@ -4,7 +4,7 @@
 //   - CI and scripts (DCLOUD_TOKEN=dsp_live_...): a developer key against the developer API host (devapi.dispralabs.com).
 //
 // Both answer the same paths with the same JSON. Every write carries an Idempotency-Key that stays the same across the client's retries, so
-// a retry never does a thing twice; 429 and 5xx are retried after Retry-After (or a short backoff).
+// a retry never does a thing twice; 429 and 5xx are retried after Retry-After (or a short backoff), except a "try again in 24 hours".
 package cloud
 
 import (
@@ -22,6 +22,9 @@ import (
 
 	"github.com/DispraLabs/dispra-cli/internal/api"
 )
+
+// tomorrow are the refusals that say to try again in 24 hours: retrying within seconds only makes the person wait for them.
+var tomorrow = map[string]bool{"NO_STATIC_IP": true, "BUCKET_NO_POOL": true}
 
 // Client calls /v1/cloud/* on Base with a bearer.
 type Client struct {
@@ -72,6 +75,8 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 			return err
 		}
 		switch {
+		case tomorrow[ae.Code]:
+			return err
 		case ae.Status == 401 && !c.Key && !refreshed:
 			refreshed = true
 			if tok, err = c.Bearer(ctx, tok); err != nil {

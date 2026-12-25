@@ -156,6 +156,10 @@ func (a *App) deploymentEnded(name, svc, dep, state, code string, took time.Dura
 		a.done("%s", msg)
 		return
 	}
+	if code == "CAPACITY_UNAVAILABLE" || code == "GPU_CAPACITY_UNAVAILABLE" { // not the code's fault: its build log has nothing to say
+		a.P.Fail("%s can't be deployed right now, so %s did not go live. What is running stays as it is.\n> Please try again in 24 hours: dcloud deploy %s", name, dep, name)
+		return
+	}
 	why := strings.ReplaceAll(state, "_", " ")
 	if code != "" {
 		why += " (" + code + ")"
