@@ -229,6 +229,39 @@ func TestImportSubnet(t *testing.T) {
 	}
 }
 
+// --address names a public address of the plan: the subdomain goes to a second preview (which says whether it is free) and the import.
+func TestImportAddresses(t *testing.T) {
+	const run = "POST /v1/cloud/environments/env_1/template-imports"
+	fake := func() *fakeAPI {
+		f := newFakeAPI(t)
+		importFake(f)
+		plan := importPlanFixture()
+		addr := func(key, service, typ, label string, port int) map[string]any {
+			return map[string]any{"key": key, "service": service, "type": typ, "label": label, "port": port, "name": "x-1", "address": "x-1.global.dispracloud.app", "public_port": nil, "problem": nil}
+		}
+		plan["addresses"] = []any{addr("api/public", "api-2", "public_http", "public", 3000), addr("web/public", "web", "public_http", "public", 8080), addr("web/game", "web", "public_udp", "game", 27015), addr("web/private", "web", "private", "private", 8080)}
+		f.on(run+"/preview", plan)
+		return f
+	}
+	for of, key := range map[string]string{"api-2": "api/public", "api": "api/public", "web.game": "web/game", "api-2.public": "api/public"} {
+		f := fake()
+		code, out, e := f.dcloud(t, "--yes", "import", "uptime-kit", "--address", of+"=my-app")
+		want := map[string]any{key: "my-app"}
+		if code != 0 || !reflect.DeepEqual(f.body(t, run+"/preview", 1)["addresses"], want) || !reflect.DeepEqual(f.body(t, run, 0)["addresses"], want) {
+			t.Fatalf("--address %s: exit %d %q %q", of, code, out, e)
+		}
+		if !strings.Contains(out, "+ address web.public: a new one to port 8080") {
+			t.Fatalf("the plan's addresses: %q", out)
+		}
+	}
+	for of, says := range map[string]string{"web": "more than one address", "nope": "no public address nope", "web.private": "no public address"} {
+		f := fake()
+		if code, _, e := f.dcloud(t, "--yes", "import", "uptime-kit", "--address", of+"=my-app"); code != 1 || !strings.Contains(e, says) || len(f.called(run+"?")) != 0 {
+			t.Fatalf("--address %s: exit %d %q", of, code, e)
+		}
+	}
+}
+
 func TestImportRefusedPlan(t *testing.T) {
 	f := newFakeAPI(t)
 	plan := importPlanFixture()
