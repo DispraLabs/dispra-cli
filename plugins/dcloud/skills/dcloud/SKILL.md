@@ -7,7 +7,7 @@ description: Work with Dispra Cloud through dcloud, the Dispra Cloud CLI. Use wh
 
 `dcloud` is the Dispra Cloud CLI. Use it, not the dashboard or hand-written API calls, for anything inside a Dispra project:
 services, deployments, logs, variables, domains, volumes, environments and `dcloud.yaml`, and for the projects themselves. Inviting
-people, billing and making developer keys happen on the dashboard (https://cloud.dispralabs.com).
+people, buying credits and making developer keys happen on the dashboard (https://cloud.dispralabs.com).
 
 ## 1. Make sure dcloud is installed
 
@@ -83,6 +83,8 @@ to only pause it, use `dcloud stop <service>`; take it out of `dcloud.yaml` too,
 
 Everything else the dashboard does has a command too:
 
+- Credits: `dcloud credits --json` shows the balance, how long it lasts and the low credit warning (amounts in paise). `dcloud credits warn 500`
+  warns the owners below ₹500, `dcloud credits warn off` stops it. Change it only when the person asks.
 - Deployments: `dcloud deployments <service>` lists them, `dcloud cancel <service>` stops the one under way. `dcloud activity` shows what
   happened in the environment.
 - Regions: `dcloud regions <service>`, `dcloud region add|remove <service> india|us` (it is billed in each region).
