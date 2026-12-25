@@ -123,6 +123,7 @@ type importPlan struct {
 		Version int    `json:"version"`
 		Title   string `json:"title"`
 	} `json:"template"`
+	Subnets  []planSubnet  `json:"subnets"`
 	Services []renamedName `json:"services"`
 	Volumes  []renamedName `json:"volumes"`
 	Groups   []struct {
@@ -144,6 +145,36 @@ type importPlan struct {
 		} `json:"services"`
 	} `json:"created"`
 	Deployments []depRef `json:"deployments"`
+}
+
+// planSubnet is a subnet the imported services could join.
+type planSubnet struct {
+	Sbn     string `json:"sbn"`
+	Name    string `json:"name"`
+	VPCName string `json:"vpc_name"`
+}
+
+func (s planSubnet) String() string { return s.VPCName + "/" + s.Name }
+
+// pickSubnet finds the subnet --subnet names among those of the plan: its id, its name, or vpc/name when two VPCs have one of that name.
+func pickSubnet(list []planSubnet, want string) (planSubnet, error) {
+	var hits []planSubnet
+	names := []string{}
+	for _, s := range list {
+		if s.Sbn == want || s.Name == want || s.String() == want {
+			hits = append(hits, s)
+		}
+		names = append(names, s.String())
+	}
+	switch {
+	case len(hits) == 1:
+		return hits[0], nil
+	case len(hits) > 1:
+		return planSubnet{}, fmt.Errorf("more than one VPC has a subnet named %s: write it as <vpc>/<subnet> (%s)", want, strings.Join(names, ", "))
+	case len(list) == 0:
+		return planSubnet{}, fmt.Errorf("the project has no VPC with a subnet in its region: see dcloud vpc")
+	}
+	return planSubnet{}, fmt.Errorf("the project has no subnet %s in its region: it has %s", want, strings.Join(names, ", "))
 }
 
 // depRef names a deployment and its service.
@@ -398,14 +429,15 @@ func (a *App) showListing(l listingDetail) {
 // importFlags: dcloud import <slug> previews the import into the environment, asks for the values the template needs, asks, imports, and with --wait follows every deployment.
 func importFlags(fs *flag.FlagSet) func(Env, []string) int {
 	wait := fs.Bool("wait", false, "wait until every imported service's deployment ends (exit 1 if one fails)")
+	subnet := fs.String("subnet", "", "a subnet of the project's VPCs the services join: its name, vpc/name or sbn_ id (default: the environment's own network)")
 	set := setFlag{}
 	fs.Var(set, "set", "a value the template asks for, `<service>.NAME=value` (NAME=value for a shared variable); repeat it for more")
 	return func(env Env, args []string) int {
 		slug := arg(args, 0)
 		if slug == "" || len(args) > 1 {
-			return env.P.Refuse(refusal("usage", "usage: dcloud import <slug> [--set <service>.NAME=value]... [--yes] [--wait]"))
+			return env.P.Refuse(refusal("usage", "usage: dcloud import <slug> [--set <service>.NAME=value]... [--subnet <name>] [--yes] [--wait]"))
 		}
-		return withTarget(env, func(a *App) error { return a.importTemplate(slug, set, *wait) })
+		return withTarget(env, func(a *App) error { return a.importTemplate(slug, set, *subnet, *wait) })
 	}
 }
 
@@ -447,7 +479,7 @@ func (a *App) askValues(values map[string]string, missing []neededValue) (left [
 	return left
 }
 
-func (a *App) importTemplate(slug string, set setFlag, wait bool) error {
+func (a *App) importTemplate(slug string, set setFlag, subnet string, wait bool) error {
 	path := "/environments/" + esc(a.env) + "/template-imports"
 	body := map[string]any{"template": slug}
 	var raw json.RawMessage
@@ -459,7 +491,7 @@ func (a *App) importTemplate(slug string, set setFlag, wait bool) error {
 	title := firstNonEmpty(p.Template.Title, slug)
 	if len(p.Refusals) > 0 {
 		if !a.JSON {
-			a.showImportPlan(p)
+			a.showImportPlan(p, "")
 		}
 		msgs := []string{}
 		for _, r := range p.Refusals {
@@ -467,6 +499,14 @@ func (a *App) importTemplate(slug string, set setFlag, wait bool) error {
 		}
 		return fail(a.P.Refuse(out.Refusal{Status: "refused", Code: "import_refused", Extra: map[string]any{"plan": plan},
 			Message: fmt.Sprintf("%s can't be imported into %s: %s. Nothing changed.", title, a.envNm, strings.Join(msgs, "; "))}))
+	}
+	joins := ""
+	if subnet != "" {
+		s, err := pickSubnet(p.Subnets, subnet)
+		if err != nil {
+			return fail(a.P.Refuse(refusal("unknown_subnet", strings.ToUpper(err.Error()[:1])+err.Error()[1:]+". Nothing changed.")))
+		}
+		body["subnet"], plan["subnet"], joins = s.Sbn, s.Sbn, s.String()
 	}
 	values, missing, unknown := takeValues(p.NeedsValues, set)
 	if len(unknown) > 0 {
@@ -493,13 +533,13 @@ func (a *App) importTemplate(slug string, set setFlag, wait bool) error {
 	}
 	if !a.Yes && (a.JSON || a.AgentMode) { // one refusal that carries the plan to review
 		if !a.JSON {
-			a.showImportPlan(p)
+			a.showImportPlan(p, joins)
 		}
 		return fail(a.P.Refuse(out.Refusal{Status: "action_required", Code: "confirmation_required", Action: "confirm",
 			Message: ask() + how, Extra: map[string]any{"plan": plan}}))
 	}
 	if !a.JSON {
-		a.showImportPlan(p)
+		a.showImportPlan(p, joins)
 	}
 	if len(missing) > 0 && !a.Yes {
 		missing = a.askValues(values, missing)
@@ -617,7 +657,7 @@ func (a *App) waitDeployments(refs []depRef, names map[string]string) ([]map[str
 	return states, failed, nil
 }
 
-func (a *App) showImportPlan(p importPlan) {
+func (a *App) showImportPlan(p importPlan, joins string) {
 	w := a.P.PlanWriter()
 	fmt.Fprintf(w, "Importing %s (version %d) into %s:\n", firstNonEmpty(p.Template.Title, p.Template.Slug), p.Template.Version, a.envNm)
 	for _, kind := range []struct {
@@ -645,6 +685,15 @@ func (a *App) showImportPlan(p importPlan) {
 		} else {
 			fmt.Fprintf(w, "+ shared variable %s\n", v.Name)
 		}
+	}
+	if joins != "" {
+		fmt.Fprintf(w, "Network: subnet %s\n", joins)
+	} else if len(p.Subnets) > 0 {
+		names := []string{}
+		for _, s := range p.Subnets {
+			names = append(names, s.String())
+		}
+		fmt.Fprintf(w, "Network: the environment's own (--subnet joins a VPC: %s)\n", strings.Join(names, ", "))
 	}
 	if len(p.NeedsValues) > 0 {
 		names := []string{}

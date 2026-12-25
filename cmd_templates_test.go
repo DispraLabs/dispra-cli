@@ -203,6 +203,32 @@ func TestImportValues(t *testing.T) {
 	}
 }
 
+// --subnet names one of the plan's subnets, by name, vpc/name or id; one it doesn't have changes nothing.
+func TestImportSubnet(t *testing.T) {
+	const run = "POST /v1/cloud/environments/env_1/template-imports"
+	fake := func() *fakeAPI {
+		f := newFakeAPI(t)
+		importFake(f)
+		plan := importPlanFixture()
+		plan["subnets"] = []any{map[string]any{"sbn": "sbn_1", "name": "apps", "vpc": "vpc_1", "vpc_name": "main"}, map[string]any{"sbn": "sbn_2", "name": "apps", "vpc": "vpc_2", "vpc_name": "other"},
+			map[string]any{"sbn": "sbn_3", "name": "data", "vpc": "vpc_1", "vpc_name": "main"}}
+		f.on(run+"/preview", plan)
+		return f
+	}
+	for name, want := range map[string]string{"data": "sbn_3", "main/apps": "sbn_1", "sbn_2": "sbn_2"} {
+		f := fake()
+		if code, _, e := f.dcloud(t, "--yes", "import", "uptime-kit", "--subnet", name); code != 0 || f.body(t, run, 0)["subnet"] != want {
+			t.Fatalf("--subnet %s: exit %d %q body %v", name, code, e, f.body(t, run, 0))
+		}
+	}
+	for name, says := range map[string]string{"apps": "main/apps", "nope": "no subnet nope"} {
+		f := fake()
+		if code, _, e := f.dcloud(t, "--yes", "import", "uptime-kit", "--subnet", name); code != 1 || !strings.Contains(e, says) || len(f.called(run+"?")) != 0 {
+			t.Fatalf("--subnet %s: exit %d %q", name, code, e)
+		}
+	}
+}
+
 func TestImportRefusedPlan(t *testing.T) {
 	f := newFakeAPI(t)
 	plan := importPlanFixture()
