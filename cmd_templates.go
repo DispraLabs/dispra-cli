@@ -18,17 +18,13 @@ import (
 // an environment's past imports.
 
 type listing struct {
-	Slug    string   `json:"slug"`
-	Title   string   `json:"title"`
-	Summary string   `json:"summary"`
-	Tags    []string `json:"tags"`
-	Imports int      `json:"imports"`
-	Version int      `json:"version"`
-	Creator struct {
-		Name     string `json:"name"`
-		Username string `json:"username"`
-	} `json:"creator"`
-	UpdatedAt string `json:"updated_at"`
+	Slug      string   `json:"slug"`
+	Title     string   `json:"title"`
+	Summary   string   `json:"summary"`
+	Tags      []string `json:"tags"`
+	Imports   int      `json:"imports"`
+	Version   int      `json:"version"`
+	UpdatedAt string   `json:"updated_at"`
 }
 
 type listingDetail struct {
@@ -451,7 +447,7 @@ func docPath(p string) string {
 func (a *App) showListing(l listingDetail) {
 	w, look := a.stdout(), a.P.OutLook
 	head := func(s string) { fmt.Fprintf(w, "\n%s\n", look.Bold(s)) }
-	fields := []out.Field{{Name: "Template", Value: l.Slug}, {Name: "By", Value: firstNonEmpty(l.Creator.Name, l.Creator.Username)}, {Name: "Version", Value: fmt.Sprint(l.Version)},
+	fields := []out.Field{{Name: "Template", Value: l.Slug}, {Name: "Version", Value: fmt.Sprint(l.Version)},
 		{Name: "Imports", Value: fmt.Sprint(l.Imports)}, {Name: "Updated", Value: when(l.UpdatedAt)}, {Name: "Tags", Value: strings.Join(l.Tags, ", ")}}
 	fmt.Fprint(w, look.Card(firstNonEmpty(l.Title, l.Slug), append([]out.Field{{Name: "About", Value: l.Summary}}, fields...)))
 	head("What it creates")
