@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,12 +18,16 @@ import (
 
 const FileName = "dcloud.yaml"
 
+// Version is the version of the file's format this dcloud reads and writes. A file without version: is version 1, for good.
+const Version = 1
+
 // LegacyFileName is the file's name before dcloud 0.2.7. A folder that has only that file is still read (Find), and the commands say to
 // rename it.
 const LegacyFileName = "dispra.yaml"
 
 // The shape of the file, for strict reading (unknown keys are refused). Sizes stay as written: the server reads 1Gi, 500m, 0.5.
 type file struct {
+	Version     any                 `yaml:"version"` // checkVersion
 	Project     string              `yaml:"project"`
 	Environment string              `yaml:"environment"`
 	Groups      []string            `yaml:"groups"`
@@ -162,7 +167,7 @@ func IsLegacy(path string) bool { return filepath.Base(path) == LegacyFileName }
 
 // RenameHint is what the commands say when they read a dispra.yaml.
 func RenameHint(path string) string {
-	return fmt.Sprintf("%s: the file is now called %s, and this name stops being read in a later release. Rename it: mv %s %s",
+	return fmt.Sprintf("%s: the file is now called %s, and dcloud 2 stops reading this name. Rename it: mv %s %s",
 		path, FileName, path, filepath.Join(filepath.Dir(path), FileName))
 }
 
@@ -193,9 +198,10 @@ func Target(path string) (project, environment string, err error) {
 }
 
 // AddTarget puts project: (with its name as a comment) and environment: at the top of a file that has no project:, below the comments it
-// starts with, and leaves every other line alone. A file that already names an environment keeps it.
+// starts with and its version: (added when it has none), and leaves every other line alone. A file that already names an environment keeps it.
 func AddTarget(raw []byte, project, name, environment string) ([]byte, error) {
 	var have struct {
+		Version     any    `yaml:"version"`
 		Environment string `yaml:"environment"`
 	}
 	if err := yaml.Unmarshal(raw, &have); err != nil {
@@ -205,10 +211,13 @@ func AddTarget(raw []byte, project, name, environment string) ([]byte, error) {
 	if have.Environment == "" {
 		add = TargetLines(project, name, environment)
 	}
+	if have.Version == nil {
+		add = VersionLine + add
+	}
 	lines, at := strings.SplitAfter(string(raw), "\n"), 0
 	for at < len(lines) {
 		t := strings.TrimSpace(lines[at])
-		if t != "" && !strings.HasPrefix(t, "#") && t != "---" {
+		if t != "" && !strings.HasPrefix(t, "#") && t != "---" && !strings.HasPrefix(lines[at], "version:") {
 			break
 		}
 		at++
@@ -223,6 +232,9 @@ func AddTarget(raw []byte, project, name, environment string) ([]byte, error) {
 	}
 	return next, nil
 }
+
+// VersionLine is the first line of a new file.
+var VersionLine = fmt.Sprintf("version: %d\n", Version)
 
 // TargetLines are the two lines that say which environment a file is for; the name is only a comment, since a project can be renamed.
 func TargetLines(project, name, environment string) string {
@@ -240,6 +252,9 @@ func TargetLines(project, name, environment string) string {
 
 // Parse checks YAML text and turns it into JSON.
 func Parse(raw []byte) (json.RawMessage, error) {
+	if err := checkVersion(raw); err != nil {
+		return nil, err
+	}
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	dec.KnownFields(true)
 	var f file
@@ -258,6 +273,30 @@ func Parse(raw []byte) (json.RawMessage, error) {
 		return nil, err
 	}
 	return b, nil
+}
+
+// checkVersion refuses a file of a version this dcloud doesn't read, before its new keys are told as typos. Text that isn't YAML is left to Parse.
+func checkVersion(raw []byte) error {
+	var f struct {
+		Version any `yaml:"version"`
+	}
+	if yaml.Unmarshal(raw, &f) != nil || f.Version == nil {
+		return nil
+	}
+	switch v := f.Version.(type) {
+	case int:
+		if v == Version {
+			return nil
+		}
+		if v > Version {
+			return fmt.Errorf("%s: this dcloud reads version %d of the file, and it is version %d. Upgrade dcloud: dcloud upgrade", FileName, Version, v)
+		}
+	case string:
+		if v == fmt.Sprint(Version) {
+			return nil
+		}
+	}
+	return fmt.Errorf("%s: version is %d, not %v", FileName, Version, f.Version)
 }
 
 var errEOF = errors.New("EOF")
@@ -285,14 +324,19 @@ func jsonable(v any) any {
 	return v
 }
 
-// ToYAML writes a config (as the server exports it) as dcloud.yaml text, keys in the file's order.
+// ToYAML writes a config (as the server exports it) as dcloud.yaml text, with its version, keys in the file's order.
 func ToYAML(cfg map[string]any) ([]byte, error) {
+	cfg = maps.Clone(cfg)
+	if cfg == nil {
+		cfg = map[string]any{}
+	}
+	cfg["version"] = Version
 	var buf bytes.Buffer
 	buf.WriteString("# dcloud.yaml: this environment as a file. dcloud plan shows what applying it changes; dcloud apply applies it.\n")
 	buf.WriteString("# Values of variables are never exported: \"{{ secret }}\" keeps a variable as it is. Write a value to manage it here.\n")
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
-	if err := enc.Encode(ordered(cfg, []string{"project", "environment", "groups", "variables", "services", "volumes", "buckets"})); err != nil {
+	if err := enc.Encode(ordered(cfg, []string{"version", "project", "environment", "groups", "variables", "services", "volumes", "buckets"})); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil

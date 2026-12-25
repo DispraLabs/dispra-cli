@@ -186,7 +186,7 @@ Variables, domains and dcloud.yaml:
   ` + "`dcloud domain verify <domain> --json`" + ` once they're set. ` + "`dcloud domains --json`" + ` lists them.
 - To use another service's address in a variable, reference its endpoint by name: ` + "`{{ db.$URL.private }}`" + ` (the URL), or
   ` + "`.$HOST`" + `, ` + "`.$PORT`" + `, ` + "`.$PROTOCOL`" + `. ` + "`dcloud domains --json`" + ` shows each endpoint's ` + "`label`" + `. Quote such values in single quotes.
-- ` + "`dcloud.yaml`" + ` describes the environment. ` + "`dcloud deploy`" + ` applies it and deploys; ` + "`dcloud plan --json`" + ` only shows what it changes.
+- ` + "`dcloud.yaml`" + ` describes the environment and starts with ` + "`version: 1`" + `, its format: leave that line as it is. ` + "`dcloud deploy`" + ` applies it and deploys; ` + "`dcloud plan --json`" + ` only shows what it changes.
 - ` + "`GITHUB_NOT_CONNECTED`" + ` (exit 2; ` + "`dcloud plan --json`" + ` lists such repositories in ` + "`missing_repos`" + `): Dispra can't read the GitHub
   repository yet. Show the person the ` + "`action_url`" + `; once they have connected it, run the same command again. ` + "`dcloud github connect owner/repo --json`" + `
   does the same for one repository.

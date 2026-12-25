@@ -13,15 +13,15 @@ Install script (macOS, Linux):
     curl -fsSL https://dispralabs.com/downloads/dcloud-cli.sh | sh
 
 The script downloads the latest release for your system, checks it against the release's `checksums.txt`, and puts `dcloud` in
-`/usr/local/bin` (or `~/.local/bin` when that is not writable). Pin a version with `DCLOUD_VERSION=0.1.0`, or choose the folder
+`/usr/local/bin` (or `~/.local/bin` when that is not writable). Pin a version with `DCLOUD_VERSION=1.0.0`, or choose the folder
 with `DCLOUD_INSTALL_DIR=...`:
 
-    curl -fsSL https://dispralabs.com/downloads/dcloud-cli.sh | DCLOUD_VERSION=0.1.0 sh
+    curl -fsSL https://dispralabs.com/downloads/dcloud-cli.sh | DCLOUD_VERSION=1.0.0 sh
 
 Windows: download `dcloud_windows_amd64.zip` (or `_arm64`) from the [latest release](https://github.com/DispraLabs/dispra-cli/releases/latest)
 and put `dcloud.exe` on your `PATH`.
 
-Upgrade with `dcloud upgrade` (the latest release) or `dcloud upgrade 0.2.8` (a given version): it downloads the release for your
+Upgrade with `dcloud upgrade` (the latest release) or `dcloud upgrade 1.0.0` (a given version): it downloads the release for your
 system, checks it against `checksums.txt` and replaces itself. A Homebrew install says to run `brew upgrade dcloud` instead.
 `dcloud upgrade --check` only says whether a newer version exists. Every few hours dcloud checks for a new release in the
 background. When there is one, a line after every 5 to 7 commands reminds you, in a terminal only; never with `--json`, in a pipe, in
@@ -40,6 +40,7 @@ agent mode or CI, or with `DCLOUD_NO_UPDATE_CHECK=1`.
 
 `dcloud.yaml` says which project and environment a folder works in. Every command run in that folder, or below it, uses them:
 
+    version: 1
     project: prj_01jdk3m9x2v7c4q8w5n6b1t0ra # Shop
     environment: production
 
@@ -48,7 +49,7 @@ several environments, leave `environment:` out and pass `--env` each time.
 
 `dcloud init` writes the file from the folder you are in: it asks for the project (or creates a new one) and environment, and takes the GitHub repository, branch,
 name and port from the folder. Move with the arrow keys, or type to filter; a name you have no project for is offered as a new one, and
-signed out it offers to sign in first. In a folder whose `dcloud.yaml` names no project, it only adds those two lines (from the folder's old
+signed out it offers to sign in first. In a folder whose `dcloud.yaml` names no project, it only adds those lines (from the folder's old
 `dcloud link`, if it had one: `link` and `.dcloud/` are gone since 0.14). Then deploy it:
 
     dcloud deploy
@@ -74,6 +75,16 @@ Start from a template on the [Marketplace](https://dispralabs.com/cloud/template
     dcloud imports                     # the environment's past imports
 
 In CI, set `DCLOUD_TOKEN` to a developer key instead of signing in. The committed `dcloud.yaml` says the rest.
+
+## Versions
+
+dcloud follows [semantic versioning](https://semver.org). Within 1.x, a command, flag, exit code or `--json` field you use keeps working:
+new ones are added, and a change that would break a script waits for 2.0. The words and layout people see are not part of that, so
+scripts use `--json`. Pin a version in CI with `DCLOUD_VERSION`.
+
+`dcloud.yaml` has a version of its own, that of its format. `version: 1` is the only one today, and a file without it is read as
+version 1, for good. New optional keys are added inside version 1; a change to what a file already says would be version 2, and files
+that say 1 keep working. dcloud before 1.0 doesn't know the key: upgrade it, or leave the line out.
 
 ## What it prints
 
@@ -133,12 +144,12 @@ calls together. A failed call's `request_id` is in the `--json` refusal (and in 
 
 ## Build and test
 
-    go build -ldflags "-X main.version=0.2.0" -o dcloud .
+    go build -ldflags "-X main.version=1.0.0" -o dcloud .
     go test ./... && go vet ./...
 
 ## Release
 
-Push a tag: `git tag v0.2.0 && git push origin v0.2.0`. The release workflow (GoReleaser) builds every platform, publishes the
+Push a tag: `git tag v1.0.0 && git push origin v1.0.0`. The release workflow (GoReleaser) builds every platform, publishes the
 GitHub release with `checksums.txt`, and attaches the Homebrew formula (`dcloud.rb`), which [DispraLabs/homebrew-tap](https://github.com/DispraLabs/homebrew-tap) copies within 30 minutes (or run its `sync` workflow).
 
 The plugin's `version` in `plugins/dcloud/.claude-plugin/plugin.json` pins what Claude Code installs: raise it when the plugin
