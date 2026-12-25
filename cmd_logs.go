@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -122,6 +123,9 @@ func logsFlags(fs *flag.FlagSet) func(Env, []string) int {
 					return nil
 				}
 				return a.logPage(svc.Svc, *n, 0, "", "", false)
+			}
+			if isTTY(os.Stdout) { // nothing new may come for a long time: say that it waits
+				a.say("Following %s live. Ctrl+C stops.", svc.Name)
 			}
 			return a.followLogs(fmt.Sprintf("/services/%s/logs/stream?tail=%d", esc(svc.Svc), *n))
 		})

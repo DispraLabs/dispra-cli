@@ -299,7 +299,7 @@ func scaleFlags(fs *flag.FlagSet) func(Env, []string) int {
 	cpu := fs.String("cpu", "", "CPU per replica: 0.5, 1, 500m (at most 12 cores)")
 	mem := fs.String("memory", "", "memory per replica, 256Mi to 96Gi: 512Mi, 1Gi (with autoscaling on, the most it gives a replica)")
 	disk := fs.String("disk", "", "temporary disk per replica, whole Gi, 1Gi to 100Gi: 2Gi")
-	replicas := fs.Int("replicas", 0, "replicas in the project's region (1 to 100)")
+	replicas := fs.Int("replicas", 0, "replicas in the service's first region, 1 to 100 (another region: dcloud region set)")
 	auto := fs.String("autoscale", "", "memory autoscaling: on or off")
 	upAt := fs.String("scale-up-at", "", "Scale up at: % of memory, a whole number from 0 to 99 (default 85)")
 	downAt := fs.String("scale-down-at", "", "Scale down at: % of memory, a whole number from 0 to 99, below --scale-up-at (default 50)")
@@ -471,7 +471,7 @@ func scaleFlags(fs *flag.FlagSet) func(Env, []string) int {
 				if given["redeploy"] {
 					return a.refuse("usage", "Give --cpu, --memory, --disk, --replicas, --cpu-type, --gpu, --mode, a scaling or an autoscale flag with --redeploy.")
 				}
-				return printScale(a, svc.Name, set)
+				return printScale(a, svc, set)
 			}
 			if *redeploy {
 				body["redeploy"] = 1
@@ -626,7 +626,8 @@ func pctFlag(flag, label, v string, def int) (int, string) {
 }
 
 // printScale shows what is in force: the size per replica, the replicas, and how memory autoscales.
-func printScale(a *App, name string, s scaleSettings) error {
+func printScale(a *App, svc service, s scaleSettings) error {
+	name := svc.Name
 	on := s.Enabled == nil || *s.Enabled
 	lo, hi := 256, int(s.MemoryMB)
 	if s.MinMB != nil {
@@ -655,7 +656,7 @@ func printScale(a *App, name string, s scaleSettings) error {
 		a.card(name, fields...)
 		return nil
 	}
-	add("Scaling", "always on, %s in the project's region", count(int64(max(int(s.Replicas), 1)), "replica", "replicas"))
+	add("Scaling", "always on, %s", a.replicasByRegion(svc, max(int(s.Replicas), 1)))
 	if s.CPUType == "dedicated" {
 		add("CPU type", "dedicated (billed on the CPU limit)")
 	}
@@ -674,6 +675,23 @@ func printScale(a *App, name string, s scaleSettings) error {
 	}
 	a.card(name, fields...)
 	return nil
+}
+
+// replicasByRegion says how many replicas run where: "2 replicas in india, 1 replica in us". The settings know the first region's only, so
+// without the regions (an older API) it says that number alone.
+func (a *App) replicasByRegion(svc service, n int) string {
+	var parts []string
+	if rs, _, err := a.serviceRegions(svc); err == nil {
+		for _, r := range rs {
+			if r.Replicas > 0 {
+				parts = append(parts, count(int64(r.Replicas), "replica", "replicas")+" in "+r.Region)
+			}
+		}
+	}
+	if len(parts) == 0 {
+		return count(int64(n), "replica", "replicas")
+	}
+	return strings.Join(parts, ", ")
 }
 
 func millicores(s string) (int, bool) {
