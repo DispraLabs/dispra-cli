@@ -118,36 +118,94 @@ func TestReplaceExecutable(t *testing.T) {
 	}
 }
 
-func TestUpdateNotice(t *testing.T) {
+// reminderTest gives upgradeReminder its own file, version 0.2.8 and a release site.
+func reminderTest(t *testing.T, site string) Env {
+	t.Helper()
 	dir := t.TempDir()
-	oldPath, oldVer := updateCheckPath, version
+	oldPath, oldVer, oldBase := updateCheckPath, version, releaseBase
 	updateCheckPath = func() string { return filepath.Join(dir, "update-check.json") }
-	version = "0.2.8"
-	defer func() { updateCheckPath, version = oldPath, oldVer }()
-	os.WriteFile(updateCheckPath(), []byte(fmt.Sprintf(`{"checked_at":%q,"latest":"0.2.9"}`, time.Now().UTC().Format(time.RFC3339))), 0o600)
-	env := Env{Getenv: func(string) string { return "" }}
-	var w bytes.Buffer
-	updateNotice(env, "status", &w)()
-	if !strings.Contains(w.String(), "dcloud 0.2.9 is available (you have 0.2.8): run dcloud upgrade") {
-		t.Errorf("notice %q", w.String())
+	version, releaseBase = "0.2.8", site
+	t.Cleanup(func() { updateCheckPath, version, releaseBase = oldPath, oldVer, oldBase })
+	return Env{Getenv: func(string) string { return "" }, P: out.Printer{ErrLook: out.Look{Fancy: true}}}
+}
+
+func TestUpgradeReminderEvery5To7Commands(t *testing.T) {
+	env := reminderTest(t, "http://127.0.0.1:1")
+	saveUpdateCheck(updateCheck{CheckedAt: time.Now().UTC(), Latest: "0.2.9"})
+	gap, seen := 0, map[int]bool{}
+	for range 600 {
+		gap++
+		var w bytes.Buffer
+		upgradeReminder(env, "status", &w)()
+		if w.Len() == 0 {
+			continue
+		}
+		if w.String() != "\n✦ A new dcloud is out: 0.2.9 (you're on 0.2.8). Run dcloud upgrade to get the latest features and fixes.\n" {
+			t.Fatalf("reminder %q", w.String())
+		}
+		seen[gap] = true
+		gap = 0
 	}
-	for _, e := range []Env{{Common: Common{JSON: true}, Getenv: env.Getenv}, {AgentMode: true, Getenv: env.Getenv},
-		{Getenv: func(k string) string {
-			if k == "DCLOUD_NO_UPDATE_CHECK" {
-				return "1"
+	if len(seen) != 3 || !seen[5] || !seen[6] || !seen[7] {
+		t.Errorf("gaps %v, want 5, 6 and 7", seen)
+	}
+}
+
+func TestUpgradeReminderStaysQuiet(t *testing.T) {
+	env := reminderTest(t, "http://127.0.0.1:1")
+	due := updateCheck{CheckedAt: time.Now().UTC(), Latest: "0.2.9", RemindIn: 1}
+	with := func(f func(*Env)) Env { e := env; f(&e); return e }
+	setenv := func(name string) func(*Env) {
+		return func(e *Env) {
+			e.Getenv = func(k string) string {
+				if k == name {
+					return "1"
+				}
+				return ""
 			}
-			return ""
-		}}} {
-		w.Reset()
-		updateNotice(e, "status", &w)()
-		if w.Len() != 0 {
-			t.Errorf("no notice expected: %q", w.String())
 		}
 	}
-	w.Reset()
-	updateNotice(env, "upgrade", &w)()
+	for name, c := range map[string]struct {
+		env Env
+		cmd string
+	}{
+		"json":       {with(func(e *Env) { e.JSON = true }), "status"},
+		"agent":      {with(func(e *Env) { e.AgentMode = true }), "status"},
+		"pipe":       {with(func(e *Env) { e.P.ErrLook = out.Look{} }), "status"},
+		"turned off": {with(setenv("DCLOUD_NO_UPDATE_CHECK")), "status"},
+		"ci":         {with(setenv("CI")), "status"},
+		"upgrade":    {env, "upgrade"},
+	} {
+		saveUpdateCheck(due)
+		var w bytes.Buffer
+		upgradeReminder(c.env, c.cmd, &w)()
+		if w.Len() != 0 || loadUpdateCheck().RemindIn != 1 {
+			t.Errorf("%s: printed %q, count %d", name, w.String(), loadUpdateCheck().RemindIn)
+		}
+	}
+	// on the latest release
+	saveUpdateCheck(updateCheck{CheckedAt: time.Now().UTC(), Latest: "0.2.8", RemindIn: 1})
+	var w bytes.Buffer
+	upgradeReminder(env, "status", &w)()
 	if w.Len() != 0 {
-		t.Error("upgrade itself shows no notice")
+		t.Errorf("up to date: %q", w.String())
+	}
+}
+
+func TestUpgradeReminderLooksUpReleases(t *testing.T) {
+	srv := fakeReleases(t, nil, "")
+	env := reminderTest(t, srv.URL)
+	var w bytes.Buffer
+	upgradeReminder(env, "status", &w)()
+	if u := loadUpdateCheck(); u.Latest != "9.9.9" || u.RemindIn < 4 || u.RemindIn > 6 || time.Since(u.CheckedAt) > time.Minute {
+		t.Errorf("after the first lookup: %+v", u)
+	}
+	// a lookup that fails keeps what is known and isn't tried again at once
+	releaseBase = "http://127.0.0.1:1"
+	saveUpdateCheck(updateCheck{CheckedAt: time.Now().Add(-7 * time.Hour), Latest: "0.3.0"})
+	upgradeReminder(env, "status", &w)()
+	if u := loadUpdateCheck(); u.Latest != "0.3.0" || time.Since(u.CheckedAt) > time.Minute {
+		t.Errorf("after a failed lookup: %+v", u)
 	}
 }
 

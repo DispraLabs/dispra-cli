@@ -361,9 +361,9 @@ func runWith(args []string, stdout, stderr io.Writer, stdin io.Reader, getenv fu
 		cl, err := api.New(base)
 		return env.withRun(cl), err
 	}
-	wait := updateNotice(env, name, stderr)
+	remind := upgradeReminder(env, name, stderr)
 	code := runFn(env, positional)
-	wait()
+	remind()
 	return code
 }
 

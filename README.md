@@ -23,8 +23,9 @@ and put `dcloud.exe` on your `PATH`.
 
 Upgrade with `dcloud upgrade` (the latest release) or `dcloud upgrade 0.2.8` (a given version): it downloads the release for your
 system, checks it against `checksums.txt` and replaces itself. A Homebrew install says to run `brew upgrade dcloud` instead.
-`dcloud upgrade --check` only says whether a newer version exists. Once a day dcloud checks for a new release in the background
-and, in a terminal, prints one line when there is one; never with `--json`, in agent mode or CI, or with `DCLOUD_NO_UPDATE_CHECK=1`.
+`dcloud upgrade --check` only says whether a newer version exists. Every few hours dcloud checks for a new release in the
+background. When there is one, a line after every 5 to 7 commands reminds you, in a terminal only; never with `--json`, in a pipe, in
+agent mode or CI, or with `DCLOUD_NO_UPDATE_CHECK=1`.
 
 ## Get started
 
@@ -125,7 +126,7 @@ From a terminal: `claude plugin marketplace add DispraLabs/dispra-cli && claude 
 - `DCLOUD_DEBUG=1` - print one line per API request to stderr: method, route, status, time, the server's request id and this run's
   trace id. Never a token or a query string.
 - `NO_COLOR=1` - no colours.
-- `DCLOUD_NO_UPDATE_CHECK=1` - no daily check for a new release.
+- `DCLOUD_NO_UPDATE_CHECK=1` - no check for a new release and no reminder to upgrade.
 
 Every request of one run carries the same `X-Trace-Id` and the flow `cli.<command>:<key>` (`X-Flow`), so the server files a run's
 calls together. A failed call's `request_id` is in the `--json` refusal (and in the message for a server error): quote it to support.
