@@ -45,10 +45,13 @@ func TestTemplateListingAndDocs(t *testing.T) {
 	f.on("GET /v1/cloud/marketplace/templates/uptime-kit/docs/guides/setup.md", map[string]any{"path": "guides/setup.md", "title": "Setup", "content_md": "# Setup\nSet SMTP_PASSWORD."})
 
 	code, out, e := f.dcloud(t, "template", "uptime-kit")
-	for _, want := range []string{"Uptime kit\n", "Ada", "uptime-kit", "web (resource group Uptime; port 8080)", "data (1 GiB, created empty)", "web.SMTP_PASSWORD", "Watches your sites."} {
+	for _, want := range []string{"Uptime kit\n", "uptime-kit", "web (resource group Uptime; port 8080)", "data (1 GiB, created empty)", "web.SMTP_PASSWORD", "Watches your sites."} {
 		if !strings.Contains(out, want) {
 			t.Errorf("listing lacks %q: %q", want, out)
 		}
+	}
+	if strings.Contains(out, "Ada") {
+		t.Errorf("the listing names its publisher: %q", out)
 	}
 	if code != 0 || !strings.Contains(e, "dcloud import uptime-kit") {
 		t.Fatalf("exit %d err %q", code, e)
@@ -200,6 +203,65 @@ func TestImportValues(t *testing.T) {
 	if code != 0 || sent(p.f) != nil || !strings.Contains(e, "wait for a value (web.SMTP_PASSWORD)") || !strings.Contains(e, "dcloud vars set SMTP_PASSWORD=... --service web") ||
 		!strings.Contains(e, "dcloud deploy web") || strings.Contains(e, "dcloud deploy api-2") {
 		t.Fatalf("left for later: exit %d out %q err %q", code, out, e)
+	}
+}
+
+// --subnet names one of the plan's subnets, by name, vpc/name or id; one it doesn't have changes nothing.
+func TestImportSubnet(t *testing.T) {
+	const run = "POST /v1/cloud/environments/env_1/template-imports"
+	fake := func() *fakeAPI {
+		f := newFakeAPI(t)
+		importFake(f)
+		plan := importPlanFixture()
+		plan["subnets"] = []any{map[string]any{"sbn": "sbn_1", "name": "apps", "vpc": "vpc_1", "vpc_name": "main"}, map[string]any{"sbn": "sbn_2", "name": "apps", "vpc": "vpc_2", "vpc_name": "other"},
+			map[string]any{"sbn": "sbn_3", "name": "data", "vpc": "vpc_1", "vpc_name": "main"}}
+		f.on(run+"/preview", plan)
+		return f
+	}
+	for name, want := range map[string]string{"data": "sbn_3", "main/apps": "sbn_1", "sbn_2": "sbn_2"} {
+		f := fake()
+		if code, _, e := f.dcloud(t, "--yes", "import", "uptime-kit", "--subnet", name); code != 0 || f.body(t, run, 0)["subnet"] != want {
+			t.Fatalf("--subnet %s: exit %d %q body %v", name, code, e, f.body(t, run, 0))
+		}
+	}
+	for name, says := range map[string]string{"apps": "main/apps", "nope": "no subnet nope"} {
+		f := fake()
+		if code, _, e := f.dcloud(t, "--yes", "import", "uptime-kit", "--subnet", name); code != 1 || !strings.Contains(e, says) || len(f.called(run+"?")) != 0 {
+			t.Fatalf("--subnet %s: exit %d %q", name, code, e)
+		}
+	}
+}
+
+// --address names a public address of the plan: the subdomain goes to a second preview (which says whether it is free) and the import.
+func TestImportAddresses(t *testing.T) {
+	const run = "POST /v1/cloud/environments/env_1/template-imports"
+	fake := func() *fakeAPI {
+		f := newFakeAPI(t)
+		importFake(f)
+		plan := importPlanFixture()
+		addr := func(key, service, typ, label string, port int) map[string]any {
+			return map[string]any{"key": key, "service": service, "type": typ, "label": label, "port": port, "name": "x-1", "address": "x-1.global.dispracloud.app", "public_port": nil, "problem": nil}
+		}
+		plan["addresses"] = []any{addr("api/public", "api-2", "public_http", "public", 3000), addr("web/public", "web", "public_http", "public", 8080), addr("web/game", "web", "public_udp", "game", 27015), addr("web/private", "web", "private", "private", 8080)}
+		f.on(run+"/preview", plan)
+		return f
+	}
+	for of, key := range map[string]string{"api-2": "api/public", "api": "api/public", "web.game": "web/game", "api-2.public": "api/public"} {
+		f := fake()
+		code, out, e := f.dcloud(t, "--yes", "import", "uptime-kit", "--address", of+"=my-app")
+		want := map[string]any{key: "my-app"}
+		if code != 0 || !reflect.DeepEqual(f.body(t, run+"/preview", 1)["addresses"], want) || !reflect.DeepEqual(f.body(t, run, 0)["addresses"], want) {
+			t.Fatalf("--address %s: exit %d %q %q", of, code, out, e)
+		}
+		if !strings.Contains(out, "+ address web.public: a new one to port 8080") {
+			t.Fatalf("the plan's addresses: %q", out)
+		}
+	}
+	for of, says := range map[string]string{"web": "more than one address", "nope": "no public address nope", "web.private": "no public address"} {
+		f := fake()
+		if code, _, e := f.dcloud(t, "--yes", "import", "uptime-kit", "--address", of+"=my-app"); code != 1 || !strings.Contains(e, says) || len(f.called(run+"?")) != 0 {
+			t.Fatalf("--address %s: exit %d %q", of, code, e)
+		}
 	}
 }
 

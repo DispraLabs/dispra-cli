@@ -18,17 +18,13 @@ import (
 // an environment's past imports.
 
 type listing struct {
-	Slug    string   `json:"slug"`
-	Title   string   `json:"title"`
-	Summary string   `json:"summary"`
-	Tags    []string `json:"tags"`
-	Imports int      `json:"imports"`
-	Version int      `json:"version"`
-	Creator struct {
-		Name     string `json:"name"`
-		Username string `json:"username"`
-	} `json:"creator"`
-	UpdatedAt string `json:"updated_at"`
+	Slug      string   `json:"slug"`
+	Title     string   `json:"title"`
+	Summary   string   `json:"summary"`
+	Tags      []string `json:"tags"`
+	Imports   int      `json:"imports"`
+	Version   int      `json:"version"`
+	UpdatedAt string   `json:"updated_at"`
 }
 
 type listingDetail struct {
@@ -123,9 +119,11 @@ type importPlan struct {
 		Version int    `json:"version"`
 		Title   string `json:"title"`
 	} `json:"template"`
-	Services []renamedName `json:"services"`
-	Volumes  []renamedName `json:"volumes"`
-	Groups   []struct {
+	Subnets   []planSubnet  `json:"subnets"`
+	Services  []renamedName `json:"services"`
+	Addresses []planAddress `json:"addresses"`
+	Volumes   []renamedName `json:"volumes"`
+	Groups    []struct {
 		Name   string `json:"name"`
 		Merged bool   `json:"merged"`
 	} `json:"groups"`
@@ -144,6 +142,106 @@ type importPlan struct {
 		} `json:"services"`
 	} `json:"created"`
 	Deployments []depRef `json:"deployments"`
+}
+
+// planAddress is an address the import creates (or created): on the template's container port, with the subdomain in Name.
+type planAddress struct {
+	Key        string `json:"key"`
+	Service    string `json:"service"`
+	Type       string `json:"type"`
+	Port       int    `json:"port"`
+	Label      string `json:"label"`
+	Address    string `json:"address"`
+	PublicPort int    `json:"public_port"`
+}
+
+// String is the address as --address names it: <service>.<name in references>.
+func (x planAddress) String() string { return x.Service + "." + x.Label }
+
+// line is the address for people: where it is and the port of the service it reaches.
+func (x planAddress) line() string {
+	at := x.Address
+	switch {
+	case x.Type == "private":
+		at = firstNonEmpty(at, "a private address")
+	case x.Type == "public_http":
+		at = "https://" + at
+	case x.PublicPort > 0:
+		at = fmt.Sprintf("%s:%d", at, x.PublicPort)
+	}
+	return fmt.Sprintf("%s: %s to port %d", x, at, x.Port)
+}
+
+// addressFlag is --address <service>=<subdomain>, or <service>.<name>=<subdomain> for a service with several, once per address.
+type addressFlag map[string]string
+
+func (s addressFlag) String() string { return "" }
+func (s addressFlag) Set(v string) error {
+	of, name, ok := strings.Cut(v, "=")
+	if !ok || of == "" || name == "" {
+		return fmt.Errorf("write it as <service>=my-app, or <service>.<name>=my-app for a service with several addresses")
+	}
+	s[of] = name
+	return nil
+}
+
+// takeAddresses matches what --address gave with the plan's public addresses: the subdomains to send, by key.
+func takeAddresses(list []planAddress, given addressFlag) (map[string]string, error) {
+	out := map[string]string{}
+	names := []string{}
+	for _, x := range list {
+		if x.Type != "private" {
+			names = append(names, x.String())
+		}
+	}
+	for of, name := range given {
+		var hits []planAddress
+		for _, x := range list {
+			from, _, _ := strings.Cut(x.Key, "/") // the template's own name of the service
+			if x.Type != "private" && slices.Contains([]string{x.String(), x.Service, from + "." + x.Label, from}, of) {
+				hits = append(hits, x)
+			}
+		}
+		switch {
+		case len(hits) == 1:
+			out[hits[0].Key] = name
+		case len(hits) > 1:
+			return nil, fmt.Errorf("%s has more than one address: write it as <service>.<name> (%s)", of, strings.Join(names, ", "))
+		default:
+			return nil, fmt.Errorf("the template has no public address %s: it has %s", of, firstNonEmpty(strings.Join(names, ", "), "none"))
+		}
+	}
+	return out, nil
+}
+
+// planSubnet is a subnet the imported services could join.
+type planSubnet struct {
+	Sbn     string `json:"sbn"`
+	Name    string `json:"name"`
+	VPCName string `json:"vpc_name"`
+}
+
+func (s planSubnet) String() string { return s.VPCName + "/" + s.Name }
+
+// pickSubnet finds the subnet --subnet names among those of the plan: its id, its name, or vpc/name when two VPCs have one of that name.
+func pickSubnet(list []planSubnet, want string) (planSubnet, error) {
+	var hits []planSubnet
+	names := []string{}
+	for _, s := range list {
+		if s.Sbn == want || s.Name == want || s.String() == want {
+			hits = append(hits, s)
+		}
+		names = append(names, s.String())
+	}
+	switch {
+	case len(hits) == 1:
+		return hits[0], nil
+	case len(hits) > 1:
+		return planSubnet{}, fmt.Errorf("more than one VPC has a subnet named %s: write it as <vpc>/<subnet> (%s)", want, strings.Join(names, ", "))
+	case len(list) == 0:
+		return planSubnet{}, fmt.Errorf("the project has no VPC with a subnet in its region: see dcloud vpc")
+	}
+	return planSubnet{}, fmt.Errorf("the project has no subnet %s in its region: it has %s", want, strings.Join(names, ", "))
 }
 
 // depRef names a deployment and its service.
@@ -349,7 +447,7 @@ func docPath(p string) string {
 func (a *App) showListing(l listingDetail) {
 	w, look := a.stdout(), a.P.OutLook
 	head := func(s string) { fmt.Fprintf(w, "\n%s\n", look.Bold(s)) }
-	fields := []out.Field{{Name: "Template", Value: l.Slug}, {Name: "By", Value: firstNonEmpty(l.Creator.Name, l.Creator.Username)}, {Name: "Version", Value: fmt.Sprint(l.Version)},
+	fields := []out.Field{{Name: "Template", Value: l.Slug}, {Name: "Version", Value: fmt.Sprint(l.Version)},
 		{Name: "Imports", Value: fmt.Sprint(l.Imports)}, {Name: "Updated", Value: when(l.UpdatedAt)}, {Name: "Tags", Value: strings.Join(l.Tags, ", ")}}
 	fmt.Fprint(w, look.Card(firstNonEmpty(l.Title, l.Slug), append([]out.Field{{Name: "About", Value: l.Summary}}, fields...)))
 	head("What it creates")
@@ -398,14 +496,17 @@ func (a *App) showListing(l listingDetail) {
 // importFlags: dcloud import <slug> previews the import into the environment, asks for the values the template needs, asks, imports, and with --wait follows every deployment.
 func importFlags(fs *flag.FlagSet) func(Env, []string) int {
 	wait := fs.Bool("wait", false, "wait until every imported service's deployment ends (exit 1 if one fails)")
+	subnet := fs.String("subnet", "", "a subnet of the project's VPCs the services join: its name, vpc/name or sbn_ id (default: the environment's own network)")
+	addresses := addressFlag{}
+	fs.Var(addresses, "address", "the subdomain of a public address, `<service>=my-app` (<service>.<name>=my-app for a service with several); repeat it for more (default: a generated one)")
 	set := setFlag{}
 	fs.Var(set, "set", "a value the template asks for, `<service>.NAME=value` (NAME=value for a shared variable); repeat it for more")
 	return func(env Env, args []string) int {
 		slug := arg(args, 0)
 		if slug == "" || len(args) > 1 {
-			return env.P.Refuse(refusal("usage", "usage: dcloud import <slug> [--set <service>.NAME=value]... [--yes] [--wait]"))
+			return env.P.Refuse(refusal("usage", "usage: dcloud import <slug> [--set <service>.NAME=value]... [--address <service>=<subdomain>]... [--subnet <name>] [--yes] [--wait]"))
 		}
-		return withTarget(env, func(a *App) error { return a.importTemplate(slug, set, *wait) })
+		return withTarget(env, func(a *App) error { return a.importTemplate(slug, set, addresses, *subnet, *wait) })
 	}
 }
 
@@ -447,7 +548,7 @@ func (a *App) askValues(values map[string]string, missing []neededValue) (left [
 	return left
 }
 
-func (a *App) importTemplate(slug string, set setFlag, wait bool) error {
+func (a *App) importTemplate(slug string, set setFlag, addresses addressFlag, subnet string, wait bool) error {
 	path := "/environments/" + esc(a.env) + "/template-imports"
 	body := map[string]any{"template": slug}
 	var raw json.RawMessage
@@ -456,10 +557,22 @@ func (a *App) importTemplate(slug string, set setFlag, wait bool) error {
 	}
 	var p importPlan
 	plan := decodeBoth(raw, &p)
+	var chosen map[string]string // the subdomains asked for, by address key
+	if len(addresses) > 0 {      // ask again with them: the plan then says whether each can be used
+		var err error
+		if chosen, err = takeAddresses(p.Addresses, addresses); err != nil {
+			return fail(a.P.Refuse(refusal("unknown_address", strings.ToUpper(err.Error()[:1])+err.Error()[1:]+". Nothing changed.")))
+		}
+		body["addresses"], raw, p = chosen, nil, importPlan{}
+		if err := a.do("POST", path+"/preview", body, &raw); err != nil {
+			return err
+		}
+		plan = decodeBoth(raw, &p)
+	}
 	title := firstNonEmpty(p.Template.Title, slug)
 	if len(p.Refusals) > 0 {
 		if !a.JSON {
-			a.showImportPlan(p)
+			a.showImportPlan(p, "", chosen)
 		}
 		msgs := []string{}
 		for _, r := range p.Refusals {
@@ -467,6 +580,14 @@ func (a *App) importTemplate(slug string, set setFlag, wait bool) error {
 		}
 		return fail(a.P.Refuse(out.Refusal{Status: "refused", Code: "import_refused", Extra: map[string]any{"plan": plan},
 			Message: fmt.Sprintf("%s can't be imported into %s: %s. Nothing changed.", title, a.envNm, strings.Join(msgs, "; "))}))
+	}
+	joins := ""
+	if subnet != "" {
+		s, err := pickSubnet(p.Subnets, subnet)
+		if err != nil {
+			return fail(a.P.Refuse(refusal("unknown_subnet", strings.ToUpper(err.Error()[:1])+err.Error()[1:]+". Nothing changed.")))
+		}
+		body["subnet"], plan["subnet"], joins = s.Sbn, s.Sbn, s.String()
 	}
 	values, missing, unknown := takeValues(p.NeedsValues, set)
 	if len(unknown) > 0 {
@@ -493,13 +614,13 @@ func (a *App) importTemplate(slug string, set setFlag, wait bool) error {
 	}
 	if !a.Yes && (a.JSON || a.AgentMode) { // one refusal that carries the plan to review
 		if !a.JSON {
-			a.showImportPlan(p)
+			a.showImportPlan(p, joins, chosen)
 		}
 		return fail(a.P.Refuse(out.Refusal{Status: "action_required", Code: "confirmation_required", Action: "confirm",
 			Message: ask() + how, Extra: map[string]any{"plan": plan}}))
 	}
 	if !a.JSON {
-		a.showImportPlan(p)
+		a.showImportPlan(p, joins, chosen)
 	}
 	if len(missing) > 0 && !a.Yes {
 		missing = a.askValues(values, missing)
@@ -524,6 +645,9 @@ func (a *App) importTemplate(slug string, set setFlag, wait bool) error {
 		a.done("Imported %s into %s (%s).", firstNonEmpty(r.Template.Title, title), a.envNm, r.Import)
 		for _, d := range r.Deployments {
 			a.say("  %s: deploying (%s)", firstNonEmpty(names[d.Svc], d.Svc), d.Dep)
+		}
+		for _, x := range r.Addresses {
+			a.say("  %s", x.line())
 		}
 		for _, x := range r.Warnings {
 			a.P.Warn(x.Message)
@@ -617,7 +741,8 @@ func (a *App) waitDeployments(refs []depRef, names map[string]string) ([]map[str
 	return states, failed, nil
 }
 
-func (a *App) showImportPlan(p importPlan) {
+// showImportPlan prints the plan; named are the addresses (by key) whose subdomain was chosen.
+func (a *App) showImportPlan(p importPlan, joins string, named map[string]string) {
 	w := a.P.PlanWriter()
 	fmt.Fprintf(w, "Importing %s (version %d) into %s:\n", firstNonEmpty(p.Template.Title, p.Template.Slug), p.Template.Version, a.envNm)
 	for _, kind := range []struct {
@@ -632,6 +757,13 @@ func (a *App) showImportPlan(p importPlan) {
 			}
 		}
 	}
+	for _, x := range p.Addresses {
+		if x.Type != "private" && named[x.Key] == "" {
+			fmt.Fprintf(w, "+ address %s: a new one to port %d\n", x, x.Port) // the name in the plan is only free, not kept for this import
+			continue
+		}
+		fmt.Fprintf(w, "+ address %s\n", x.line())
+	}
 	for _, g := range p.Groups {
 		if g.Merged {
 			fmt.Fprintf(w, "~ resource group %s (merged into your existing one)\n", g.Name)
@@ -645,6 +777,15 @@ func (a *App) showImportPlan(p importPlan) {
 		} else {
 			fmt.Fprintf(w, "+ shared variable %s\n", v.Name)
 		}
+	}
+	if joins != "" {
+		fmt.Fprintf(w, "Network: subnet %s\n", joins)
+	} else if len(p.Subnets) > 0 {
+		names := []string{}
+		for _, s := range p.Subnets {
+			names = append(names, s.String())
+		}
+		fmt.Fprintf(w, "Network: the environment's own (--subnet joins a VPC: %s)\n", strings.Join(names, ", "))
 	}
 	if len(p.NeedsValues) > 0 {
 		names := []string{}
