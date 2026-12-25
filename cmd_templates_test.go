@@ -45,10 +45,13 @@ func TestTemplateListingAndDocs(t *testing.T) {
 	f.on("GET /v1/cloud/marketplace/templates/uptime-kit/docs/guides/setup.md", map[string]any{"path": "guides/setup.md", "title": "Setup", "content_md": "# Setup\nSet SMTP_PASSWORD."})
 
 	code, out, e := f.dcloud(t, "template", "uptime-kit")
-	for _, want := range []string{"Uptime kit\n", "Ada", "uptime-kit", "web (resource group Uptime; port 8080)", "data (1 GiB, created empty)", "web.SMTP_PASSWORD", "Watches your sites."} {
+	for _, want := range []string{"Uptime kit\n", "uptime-kit", "web (resource group Uptime; port 8080)", "data (1 GiB, created empty)", "web.SMTP_PASSWORD", "Watches your sites."} {
 		if !strings.Contains(out, want) {
 			t.Errorf("listing lacks %q: %q", want, out)
 		}
+	}
+	if strings.Contains(out, "Ada") {
+		t.Errorf("the listing names its publisher: %q", out)
 	}
 	if code != 0 || !strings.Contains(e, "dcloud import uptime-kit") {
 		t.Fatalf("exit %d err %q", code, e)
