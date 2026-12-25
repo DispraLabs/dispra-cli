@@ -68,7 +68,7 @@ type streamLine struct {
 }
 
 // logsFlags: follow a service's live logs (default), print its newest lines (--no-follow), stream a deployment's build (--build), or read
-// pages of the project logs (--page, --search, --cursor; also without a service: the whole environment).
+// pages of the project logs (--page, --search, --cursor; also without a service: build and live logs of the whole environment).
 func logsFlags(fs *flag.FlagSet) func(Env, []string) int {
 	n := fs.Int("n", 100, "start with the newest N lines (0 to 750)")
 	noFollow := fs.Bool("no-follow", false, "print the newest lines and exit")
@@ -128,10 +128,14 @@ func logsFlags(fs *flag.FlagSet) func(Env, []string) int {
 	}
 }
 
-// logPage reads one page of the project logs (a service's running output: phase run, its deploy and live lines, as the follow stream
-// shows them), narrowed to the environment and a service; it prints oldest first.
+// logPage reads one page of the project logs, oldest first: of the whole environment the build logs and live logs of every service (as
+// the dashboard's Logs page), each line with its service; of one service its running output (phase run: its deploy and live lines, as
+// the follow stream shows them; --build has its builds).
 func (a *App) logPage(svc string, limit, page int, cursor, search string, paged bool) error {
-	q := url.Values{"env": {a.env}, "limit": {strconv.Itoa(limit)}, "phase": {"run"}}
+	q := url.Values{"env": {a.env}, "limit": {strconv.Itoa(limit)}}
+	if svc != "" {
+		q.Set("phase", "run")
+	}
 	for k, v := range map[string]string{"svc": svc, "cursor": cursor, "q": search} {
 		if v != "" {
 			q.Set(k, v)
@@ -153,7 +157,14 @@ func (a *App) logPage(svc string, limit, page int, cursor, search string, paged 
 	}
 	for i := len(p.Items) - 1; i >= 0; i-- {
 		l := p.Items[i]
-		a.printLine(l.TS.UTC().Format(time.RFC3339Nano), l.Level, l.Tags["replica"], l.Message)
+		from := ""
+		if svc == "" {
+			from = l.Service
+			if l.Tags["phase"] == "build" {
+				from = strings.TrimSpace(from + " (build)")
+			}
+		}
+		a.printLine(l.TS.UTC().Format(time.RFC3339Nano), l.Level, from, l.Tags["replica"], l.Message)
 	}
 	if pg := p.Pagination; paged && pg != nil && pg.Total != nil && pg.CurrentPage != nil && pg.TotalPages != nil && *pg.TotalPages > 1 {
 		more := ""
@@ -236,7 +247,7 @@ func (a *App) logEvent(e cloud.Event) error {
 			a.P.Result(l)
 			return nil
 		}
-		a.printLine(l.At, l.Level, l.Replica, l.Message)
+		a.printLine(l.At, l.Level, "", l.Replica, l.Message)
 	case "gap":
 		var g struct {
 			Skipped int `json:"skipped"`
@@ -251,14 +262,17 @@ func (a *App) logEvent(e cloud.Event) error {
 	return nil
 }
 
-func (a *App) printLine(at, level, replica, msg string) {
+func (a *App) printLine(at, level, from, replica, msg string) {
 	l := a.P.OutLook
 	if t, err := time.Parse(time.RFC3339Nano, at); err == nil {
 		at = t.Local().Format("2006-01-02 15:04:05")
 	}
 	prefix := ""
+	if from != "" {
+		prefix = l.Dim(from) + " "
+	}
 	if replica != "" {
-		prefix = l.Dim("["+replica+"]") + " "
+		prefix += l.Dim("["+replica+"]") + " "
 	}
 	if level != "" && level != "info" {
 		paint := l.Dim

@@ -174,7 +174,7 @@ Deploy loop:
    service it deploys every service of the file.
 3. On failure: ` + "`dcloud logs <service> --build <dep_...> --json`" + ` (the build log), and ` + "`dcloud logs <service> --no-follow -n 200 --json`" + `
    (the running service's log). Fix the cause, then deploy again.
-- Without ` + "`--no-follow`" + ` (or ` + "`--page`" + `), ` + "`dcloud logs`" + ` follows the live log and never returns.
+- Without ` + "`--no-follow`" + ` (or ` + "`--page`" + `), ` + "`dcloud logs <service>`" + ` follows the live log and never returns.
 - How it runs: ` + "`dcloud metrics <service> --json`" + ` (CPU, memory and network per replica, requests, errors and p95 latency).
 - A failed call's ` + "`request_id`" + ` is in the refusal: give it to the person if they contact support. ` + "`DCLOUD_DEBUG=1`" + ` prints every request.
 - ` + "`dcloud upgrade --check --json`" + ` says whether a newer dcloud exists; upgrading is the person's call.
