@@ -98,7 +98,7 @@ const volumeUsage = "usage: dcloud volume create <name> --size 10Gi | show <name
 
 // volumeFlags: what `dcloud volume` does with one volume.
 func volumeFlags(fs *flag.FlagSet) func(Env, []string) int {
-	size := fs.String("size", "", "create, update: its size, whole Gi: 10Gi (1Gi to 1Ti)")
+	size := fs.String("size", "", "create, update: its size, whole Gi: 10Gi (1Gi to 700Gi)")
 	name := fs.String("name", "", "update: a new name")
 	shrink := fs.Bool("shrink", false, "update: allow a smaller --size (its data has to fit)")
 	backups := fs.String("backups", "", "update: scheduled backups, on or off")
@@ -185,7 +185,7 @@ func volumeFlags(fs *flag.FlagSet) func(Env, []string) int {
 	}
 }
 
-const volumeSizeHelp = "The size is whole Gi, like 10Gi (1Gi to 1Ti)."
+const volumeSizeHelp = "The size is whole Gi, like 10Gi (1Gi to 700Gi)."
 
 // volumeSize reads a volume's size in bytes: whole Gi, or Ti.
 func volumeSize(size string) (int64, bool) {

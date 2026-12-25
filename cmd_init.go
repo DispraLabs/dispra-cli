@@ -109,10 +109,11 @@ func initFlags(fs *flag.FlagSet) func(Env, []string) int {
 			}
 			source += " }"
 		}
-		target := ""
+		target := dconfig.VersionLine
 		if to != nil {
-			target = dconfig.TargetLines(to.Project, to.Name, to.Environment) + "\n"
+			target += dconfig.TargetLines(to.Project, to.Name, to.Environment)
 		}
+		target += "\n"
 		text := fmt.Sprintf(`%s# The services of this environment. dcloud deploy applies them and deploys; dcloud plan only shows what would change.
 services:
   %s:

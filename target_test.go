@@ -58,6 +58,8 @@ func TestTargetNotNamed(t *testing.T) {
 		"a name, not an id":   {"project: Shop\n", "INVALID_CONFIG", 1},
 		"which environment":   {"project: prj_1\n", "ENVIRONMENT_REQUIRED", 1},
 		"unknown environment": {"project: prj_1\nenvironment: qa\n", "ENVIRONMENT_NOT_FOUND", 1},
+		"a newer version":     {"version: 2\nproject: prj_1\nenvironment: production\n", "INVALID_CONFIG", 1},
+		"not a version":       {"version: \"3.8\"\nproject: prj_1\nenvironment: production\n", "INVALID_CONFIG", 1},
 		"not yaml":            {"project: [\n", "INVALID_CONFIG", 1},
 	} {
 		if c.file == "" {
@@ -104,7 +106,7 @@ func TestInitNamesTheProject(t *testing.T) {
 
 	// a person picks both, then the questions of before
 	dir := in("")
-	if code, _, e := p.bare(true, "1\n2\nweb\n3000\n", "init"); code != 0 || !strings.Contains(yaml(dir), "project: prj_1 # Shop\nenvironment: staging\n\n# The services") || !strings.Contains(yaml(dir), "\n  web:\n") || strings.Contains(e, "dcloud login") {
+	if code, _, e := p.bare(true, "1\n2\nweb\n3000\n", "init"); code != 0 || !strings.Contains(yaml(dir), "version: 1\nproject: prj_1 # Shop\nenvironment: staging\n\n# The services") || !strings.Contains(yaml(dir), "\n  web:\n") || strings.Contains(e, "dcloud login") {
 		t.Fatalf("%d %s\n%s", code, e, yaml(dir))
 	}
 	if code, _, e := p.bare(true, "", "status"); code != 0 {
@@ -120,7 +122,7 @@ func TestInitNamesTheProject(t *testing.T) {
 			f.on(list, map[string]any{"projects": []any{}})
 		}
 		dir = in("")
-		if code, _, e := p.bare(true, answers, "init"); code != 0 || !strings.HasPrefix(yaml(dir), "project: prj_4 # New shop\nenvironment: development\n") {
+		if code, _, e := p.bare(true, answers, "init"); code != 0 || !strings.HasPrefix(yaml(dir), "version: 1\nproject: prj_4 # New shop\nenvironment: development\n") {
 			t.Fatalf("%d %s\n%s", code, e, yaml(dir))
 		}
 		if b := f.body(t, "POST /v1/cloud/projects", i); b["name"] != "New shop" || b["region"] != "us" || b["org"] != "ws_1" {
@@ -130,7 +132,7 @@ func TestInitNamesTheProject(t *testing.T) {
 	// a name nobody has is offered as a new project
 	f.on(list, before)
 	dir = in("")
-	if code, _, e := p.bare(true, "y\n1\nweb\n3000\n", "init", "--project", "Fresh"); code != 0 || !strings.HasPrefix(yaml(dir), "project: prj_4 # Fresh\n") || f.body(t, "POST /v1/cloud/projects", 2)["region"] != "india" {
+	if code, _, e := p.bare(true, "y\n1\nweb\n3000\n", "init", "--project", "Fresh"); code != 0 || !strings.HasPrefix(yaml(dir), "version: 1\nproject: prj_4 # Fresh\n") || f.body(t, "POST /v1/cloud/projects", 2)["region"] != "india" {
 		t.Fatalf("%d %s\n%s", code, e, yaml(dir))
 	}
 	if code, _, e := p.bare(true, "n\n", "init", "--project", "Other"); code == 0 {
@@ -160,14 +162,14 @@ func TestInitNamesTheProject(t *testing.T) {
 
 	// a file that names no project gets it, below its first comments, and keeps the rest and its own environment
 	dir = in("# ours\n\nservices:\n  web: { replicas: 2 } # two\n")
-	if code, _, e := p.bare(true, "", "init", "--project", "prj_1", "--env", "staging"); code != 0 || yaml(dir) != "# ours\n\nproject: prj_1 # Shop\nenvironment: staging\nservices:\n  web: { replicas: 2 } # two\n" {
+	if code, _, e := p.bare(true, "", "init", "--project", "prj_1", "--env", "staging"); code != 0 || yaml(dir) != "# ours\n\nversion: 1\nproject: prj_1 # Shop\nenvironment: staging\nservices:\n  web: { replicas: 2 } # two\n" {
 		t.Fatalf("%d %s\n%s", code, e, yaml(dir))
 	}
 	dir = in("environment: staging\nservices: {}\n")
 	if code, _, _ := p.bare(true, "", "init", "--project", "prj_1", "--env", "production"); code != 1 || strings.Contains(yaml(dir), "project") {
 		t.Fatalf("another environment: %d %s", code, yaml(dir))
 	}
-	if code, _, e := p.bare(true, "", "init", "--project", "prj_1"); code != 0 || yaml(dir) != "project: prj_1 # Shop\nenvironment: staging\nservices: {}\n" {
+	if code, _, e := p.bare(true, "", "init", "--project", "prj_1"); code != 0 || yaml(dir) != "version: 1\nproject: prj_1 # Shop\nenvironment: staging\nservices: {}\n" {
 		t.Fatalf("%d %s\n%s", code, e, yaml(dir))
 	}
 	// what dcloud link saved is carried over without a question
@@ -176,7 +178,7 @@ func TestInitNamesTheProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(dir, ".dcloud", "config.json"), `{"org":"ws_1","project":"prj_1","project_name":"Shop","environment":"env_2","environment_name":"staging"}`)
-	if code, _, e := p.bare(false, "", "init"); code != 0 || !strings.HasPrefix(yaml(dir), "project: prj_1 # Shop\nenvironment: staging\n") {
+	if code, _, e := p.bare(false, "", "init"); code != 0 || !strings.HasPrefix(yaml(dir), "version: 1\nproject: prj_1 # Shop\nenvironment: staging\n") {
 		t.Fatalf("%d %s\n%s", code, e, yaml(dir))
 	}
 	// a file in another style is left as it is, with the lines to add
