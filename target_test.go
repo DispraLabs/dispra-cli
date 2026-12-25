@@ -58,6 +58,8 @@ func TestTargetNotNamed(t *testing.T) {
 		"a name, not an id":   {"project: Shop\n", "INVALID_CONFIG", 1},
 		"which environment":   {"project: prj_1\n", "ENVIRONMENT_REQUIRED", 1},
 		"unknown environment": {"project: prj_1\nenvironment: qa\n", "ENVIRONMENT_NOT_FOUND", 1},
+		"a newer version":     {"version: 2\nproject: prj_1\nenvironment: production\n", "INVALID_CONFIG", 1},
+		"not a version":       {"version: \"3.8\"\nproject: prj_1\nenvironment: production\n", "INVALID_CONFIG", 1},
 		"not yaml":            {"project: [\n", "INVALID_CONFIG", 1},
 	} {
 		if c.file == "" {

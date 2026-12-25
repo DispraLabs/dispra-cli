@@ -180,11 +180,14 @@ func Load(path string) (json.RawMessage, error) {
 	return Parse(raw)
 }
 
-// Target is the project and environment the file at path names ("" for one it doesn't). It reads only those two keys: any other mistake in
-// the file is for the commands that use the rest of it.
+// Target is the project and environment the file at path names ("" for one it doesn't). It reads only those two keys and the version, which
+// says what they mean: any other mistake in the file is for the commands that use the rest of it.
 func Target(path string) (project, environment string, err error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
+		return "", "", err
+	}
+	if err := checkVersion(raw); err != nil {
 		return "", "", err
 	}
 	var t struct {
@@ -291,12 +294,16 @@ func checkVersion(raw []byte) error {
 		if v > Version {
 			return fmt.Errorf("%s: this dcloud reads version %d of the file, and it is version %d. Upgrade dcloud: dcloud upgrade", FileName, Version, v)
 		}
+	case float64: // version: 1.0
+		if v == Version {
+			return nil
+		}
 	case string:
 		if v == fmt.Sprint(Version) {
 			return nil
 		}
 	}
-	return fmt.Errorf("%s: version is %d, not %v", FileName, Version, f.Version)
+	return fmt.Errorf("%s: there is no version %v of the file: write version: %d", FileName, f.Version, Version)
 }
 
 var errEOF = errors.New("EOF")
