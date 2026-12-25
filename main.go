@@ -147,7 +147,7 @@ func init() {
 		"ips":          {"ips", "the project's static IPs (₹0.000125 a second each while reserved)", noFlags(cmdIPs)},
 		"ip":           {"ip reserve <name> --region india|us [--service s] | show | attach <service> | detach | rename <new> | release", "manage a static IP: a fixed public address a service is reached on and leaves from", ipFlags},
 		"vpcs":         {"vpcs", "the project's VPCs: each environment's default one and custom ones", noFlags(cmdVPCs)},
-		"vpc":          {"vpc create <name> --cidr 10.100.0.0/16 | show | delete | subnet add|delete | firewall [set -f rules.json]", "manage a VPC, its subnets and firewall", vpcFlags},
+		"vpc":          {"vpc create <name> --cidr 10.100.0.0/16 | show | services | delete | subnet add|delete | firewall [set -f rules.json]", "manage a VPC, its subnets and firewall", vpcFlags},
 		"nats":         {"nats", "the project's NAT gateways", noFlags(cmdNATs)},
 		"nat":          {"nat create <name> --vpc <vpc> --region india|us [--ip <static ip>] | use <name> <static ip>|shared | delete", "manage a NAT gateway: a custom VPC's outbound address in a region", natFlags},
 		"network":      {"network [service] [--subnet <vpc>/<subnet>|default] [--ip <static ip>|none]", "show or change a service's VPC, subnet and static IP", networkFlags},

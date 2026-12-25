@@ -56,6 +56,12 @@ func TestNetworking(t *testing.T) {
 	if b := f.body(t, "POST /v1/cloud/vpcs/vpc_1/subnets", 0); b["name"] != "db" || b["region"] != "us" || b["cidr"] != "10.100.2.0/24" {
 		t.Fatalf("subnet body %v", b)
 	}
+	f.on("GET /v1/cloud/vpcs/vpc_1/services", map[string]any{"services": []any{
+		map[string]any{"svc": "svc_1", "name": "api", "env_name": "production", "region": "india", "city": "Bangalore", "state": "active", "subnet": map[string]any{"name": "app"}, "joined": false, "outbound": "nat", "outbound_address": "203.0.113.9"},
+		map[string]any{"svc": "svc_2", "name": "db", "env_name": "production", "region": "india", "city": "Bangalore", "state": "active", "subnet": map[string]any{"name": "app"}, "joined": true, "outbound": "node"}}})
+	if code, o, e := f.dcloud(t, "vpc", "services", "main"); code != 0 || !strings.Contains(o+e, "on its next deploy") || !strings.Contains(o+e, "203.0.113.9") || !strings.Contains(o+e, "changing addresses") {
+		t.Fatalf("vpc services: %d %s %s", code, o, e)
+	}
 	f.on("PATCH /v1/cloud/services/svc_1/networking", map[string]any{"svc": "svc_1", "vpc": map[string]any{"name": "main"}, "subnet": map[string]any{"name": "app", "cidr": "10.100.1.0/24"},
 		"static_ip": nil, "outbound": "node", "needs_redeploy": true})
 	if code, out, e := f.dcloud(t, "network", "api", "--subnet", "main/app", "--ip", "none"); code != 0 || !strings.Contains(out+e, "main/app") || !strings.Contains(out+e, "redeploy") {

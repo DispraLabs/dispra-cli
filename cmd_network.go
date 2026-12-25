@@ -64,6 +64,29 @@ type vpc struct {
 	NATList     []natGateway `json:"nat_gateway_list,omitempty"`
 }
 
+// vpcService is a service set to a subnet of a VPC. Joined false: it moves in with its next deploy; nil: nothing of it runs.
+type vpcService struct {
+	Svc     string `json:"svc"`
+	Name    string `json:"name"`
+	Env     string `json:"env"`
+	EnvName string `json:"env_name"`
+	Region  string `json:"region"`
+	City    string `json:"city"`
+	State   string `json:"state"`
+	Subnet  struct {
+		Sbn  string `json:"sbn"`
+		Name string `json:"name"`
+	} `json:"subnet"`
+	Joined          *bool   `json:"joined"`
+	Volumes         int     `json:"volumes"`
+	Outbound        string  `json:"outbound"`
+	OutboundAddress *string `json:"outbound_address"`
+	NATGateway      *struct {
+		Nat  string `json:"nat"`
+		Name string `json:"name"`
+	} `json:"nat_gateway"`
+}
+
 const staticIPPrice = "₹0.000125 a second (about ₹324 a month) while reserved, attached or not"
 
 func where(city, region string) string { return firstNonEmpty(city, region) }
@@ -193,7 +216,7 @@ func cmdIPs(env Env, _ []string) int {
 const ipUsage = "usage: dcloud ip reserve <name> --region india|us [--service s] | show <name> | attach <name> <service> | detach <name> | rename <name> <new-name> | release <name>"
 
 func ipFlags(fs *flag.FlagSet) func(Env, []string) int {
-	region := fs.String("region", "", "reserve (required): india (Bangalore) or us (New Jersey)")
+	region := fs.String("region", "", "reserve (required): india (Bangalore) or us (Atlanta)")
 	svc := fs.String("service", "", "reserve: attach it to this service at once")
 	return func(env Env, args []string) int {
 		sub := arg(args, 0)
@@ -204,7 +227,7 @@ func ipFlags(fs *flag.FlagSet) func(Env, []string) int {
 		return withTarget(env, func(a *App) error {
 			if sub == "reserve" {
 				if !validRegion(*region) {
-					return a.refuse("region_required", "Pick the region: dcloud ip reserve "+args[1]+" --region india (Bangalore) or --region us (New Jersey).")
+					return a.refuse("region_required", "Pick the region: dcloud ip reserve "+args[1]+" --region india (Bangalore) or --region us (Atlanta).")
 				}
 				body := map[string]any{"name": args[1], "region": *region}
 				if *svc != "" {
@@ -321,7 +344,7 @@ func cmdVPCs(env Env, _ []string) int {
 	})
 }
 
-const vpcUsage = "usage: dcloud vpc create <name> --cidr 10.100.0.0/16 | show <name> | delete <name> | subnet add <vpc> <name> --region india|us --cidr 10.100.1.0/24" +
+const vpcUsage = "usage: dcloud vpc create <name> --cidr 10.100.0.0/16 | show <name> | services <name> | delete <name> | subnet add <vpc> <name> --region india|us --cidr 10.100.1.0/24" +
 	" | subnet delete <vpc> <subnet> | firewall <vpc> | firewall set <vpc> -f rules.json"
 
 func vpcFlags(fs *flag.FlagSet) func(Env, []string) int {
@@ -334,7 +357,7 @@ func vpcFlags(fs *flag.FlagSet) func(Env, []string) int {
 		if sub == "subnet" || (sub == "firewall" && arg(args, 1) == "set") {
 			sub += " " + arg(args, 1)
 		}
-		want := map[string]int{"create": 2, "show": 2, "delete": 2, "subnet add": 4, "subnet delete": 4, "firewall": 2, "firewall set": 3}[sub]
+		want := map[string]int{"create": 2, "show": 2, "services": 2, "delete": 2, "subnet add": 4, "subnet delete": 4, "firewall": 2, "firewall set": 3}[sub]
 		if want == 0 || len(args) != want {
 			return env.P.Refuse(refusal("usage", vpcUsage))
 		}
@@ -364,6 +387,8 @@ func vpcFlags(fs *flag.FlagSet) func(Env, []string) int {
 			switch sub {
 			case "show":
 				return a.vpcShow(v)
+			case "services":
+				return a.vpcServices(v)
 			case "delete":
 				if err := a.confirm(fmt.Sprintf("Delete VPC %s? Its range and firewall rules are removed.", v.Name)); err != nil {
 					return err
@@ -452,6 +477,51 @@ func (a *App) vpcShow(v vpc) error {
 			addr = *n.Address
 		}
 		a.say("NAT gateway %s in %s leaves from %s", n.Name, where(n.City, n.Region), addr)
+	}
+	return nil
+}
+
+func (a *App) vpcServices(v vpc) error {
+	var out struct {
+		Services []vpcService `json:"services"`
+	}
+	if err := a.get("/vpcs/"+esc(v.VPC)+"/services", &out); err != nil {
+		return err
+	}
+	if a.JSON {
+		if out.Services == nil {
+			out.Services = []vpcService{}
+		}
+		a.P.Result(map[string]any{"vpc": v.VPC, "services": out.Services})
+		return nil
+	}
+	if len(out.Services) == 0 {
+		a.say("No services in %s yet.\n> Move one in: dcloud network <service> --subnet %s/<subnet>", v.Name, v.Name)
+		return nil
+	}
+	rows, waiting := [][]string{}, 0
+	for _, s := range out.Services {
+		from := "changing addresses"
+		switch {
+		case s.Outbound == "static_ip" && s.OutboundAddress != nil:
+			from = *s.OutboundAddress + " (its own)"
+		case s.Outbound == "nat" && s.OutboundAddress != nil:
+			from = *s.OutboundAddress
+		case s.Outbound == "nat":
+			from = "shared addresses"
+		}
+		in := "yes"
+		if s.State == "stopped" || s.Joined == nil {
+			in = "not running"
+		} else if !*s.Joined {
+			in = "on its next deploy"
+			waiting++
+		}
+		rows = append(rows, []string{s.Name, s.EnvName, s.Subnet.Name, where(s.City, s.Region), from, in, s.Svc})
+	}
+	a.table([]string{"SERVICE", "ENVIRONMENT", "SUBNET", "REGION", "CALLS OUT FROM", "IN THE VPC", "ID"}, rows)
+	if waiting > 0 {
+		a.say("> Move the waiting ones in: dcloud redeploy <service>")
 	}
 	return nil
 }
