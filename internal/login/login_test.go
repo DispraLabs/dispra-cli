@@ -567,6 +567,20 @@ func TestWhoamiPrintsTheRole(t *testing.T) {
 	if code := Whoami(context.Background(), out.Printer{Out: &so, Err: &se}, f.client(), st); code != 0 || !strings.Contains(so.String(), "Release manager") {
 		t.Fatalf("%d %s%s", code, so.String(), se.String())
 	}
+	// the workspace is told by its identifier, in the card and in --json, which keeps the id too
+	f.me = func(w http.ResponseWriter, r *http.Request) {
+		m := meAs("rol_1", "Release manager")
+		m["org_identifier"] = "acme"
+		jsonOut(w, 200, map[string]any{"data": m})
+	}
+	cr, _ := st.Load(api.Origin(f.srv.URL))
+	so.Reset()
+	if code := Whoami(context.Background(), out.Printer{Out: &so, Err: &se}, f.client(), st); code != 0 || !strings.Contains(so.String(), "Workspace ID    acme\n") || cr.OrgID == "" || strings.Contains(so.String(), cr.OrgID) {
+		t.Fatalf("%d %s%s", code, so.String(), se.String())
+	}
+	if _, ls := whoami(t, f, st); ls[0]["org"].(map[string]any)["identifier"] != "acme" || ls[0]["org"].(map[string]any)["id"] != cr.OrgID {
+		t.Fatalf("%v", ls)
+	}
 	// someone who left the workspace: /me has no access
 	f.me = func(w http.ResponseWriter, r *http.Request) {
 		jsonOut(w, 200, map[string]any{"data": map[string]any{"user_id": "usr1", "name": "Ann"}})

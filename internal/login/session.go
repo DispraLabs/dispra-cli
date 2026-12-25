@@ -34,6 +34,7 @@ type me struct {
 	UserID string `json:"user_id"`
 	Name   string `json:"name"`
 	Email  string `json:"email"`
+	Ident  string `json:"org_identifier"` // the workspace's name in its address (/w/acme)
 	Access *struct {
 		roleGrant
 		Projects map[string]projectGrant `json:"projects"`
@@ -72,7 +73,11 @@ func Whoami(ctx context.Context, p out.Printer, c api.Client, s creds.Store) int
 		eff = "viewer"
 	}
 	if !p.JSON {
-		p.Card(m.Name, []out.Field{{Name: "Email", Value: m.Email}, {Name: "User ID", Value: m.UserID}, {Name: "Workspace ID", Value: cr.OrgID}, {Name: "Workspace role", Value: m.Access.Name}, {Name: "This sign-in", Value: title(eff) + " access"}})
+		ws := m.Ident
+		if ws == "" { // an API that doesn't tell it yet
+			ws = cr.OrgID
+		}
+		p.Card(m.Name, []out.Field{{Name: "Email", Value: m.Email}, {Name: "User ID", Value: m.UserID}, {Name: "Workspace ID", Value: ws}, {Name: "Workspace role", Value: m.Access.Name}, {Name: "This sign-in", Value: title(eff) + " access"}})
 		return 0
 	}
 	orgRole := "member"
@@ -81,7 +86,7 @@ func Whoami(ctx context.Context, p out.Printer, c api.Client, s creds.Store) int
 	}
 	p.Result(map[string]any{"status": "ok",
 		"user": map[string]string{"id": m.UserID, "name": m.Name, "email": m.Email},
-		"org":  map[string]string{"id": cr.OrgID}, "org_role": orgRole, "role_cap": rcap, "effective_role": eff,
+		"org":  map[string]string{"id": cr.OrgID, "identifier": m.Ident}, "org_role": orgRole, "role_cap": rcap, "effective_role": eff,
 		"access": m.Access})
 	return 0
 }
