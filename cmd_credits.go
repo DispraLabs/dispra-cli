@@ -5,6 +5,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/DispraLabs/dispra-cli/internal/out"
 )
@@ -21,6 +22,7 @@ type credits struct {
 	SpentMonth   int64  `json:"spent_month_minor"`
 	PerDay       int64  `json:"avg_per_day_minor"`
 	RunwayHours  int64  `json:"runway_hours"` // -1: no usage to run out on
+	DeleteAt     int64  `json:"delete_at"`    // unix seconds: out of credits, when everything charged for is deleted; 0: no date
 }
 
 func cmdCredits(env Env, args []string) int {
@@ -74,7 +76,11 @@ func (a *App) creditsShow() error {
 	case "low":
 		a.say("Credits are low.\n> Buy credits on the dashboard: Workspace settings > Billing")
 	case "exhausted", "suspended":
-		a.say("Out of credits.\n> Buy credits on the dashboard: Workspace settings > Billing")
+		left := "Out of credits."
+		if c.DeleteAt > 0 {
+			left += " Everything keeps running until " + time.Unix(c.DeleteAt, 0).Local().Format("2 Jan 2006, 15:04") + ". Then it is deleted for good: services, volumes and their backups, buckets, static IPs and NAT gateways."
+		}
+		a.say("%s\n> Buy credits on the dashboard: Workspace settings > Billing", left)
 	}
 	return nil
 }
