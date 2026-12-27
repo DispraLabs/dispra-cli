@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCredits(t *testing.T) {
@@ -23,9 +24,16 @@ func TestCredits(t *testing.T) {
 	}
 
 	// a workspace that uses nothing and turned the warning off
-	f.on(get, map[string]any{"balance_minor": 0, "state": "suspended", "runway_hours": -1, "suspend_at": 1798167200, "delete_at": 1800759200})
-	if code, o, e := p.dcloud(true, "", "credits"); code != 0 || strings.Contains(o, "about") || !strings.Contains(o, "off") || !strings.Contains(o+e, "Out of credits") {
+	f.on(get, map[string]any{"balance_minor": -41250, "state": "exhausted", "runway_hours": -1, "suspend_at": 0, "delete_at": 1800759200})
+	until := "until " + time.Unix(1800759200, 0).Local().Format("2 Jan 2006, 15:04") + "."
+	if code, o, e := p.dcloud(true, "", "credits"); code != 0 || strings.Contains(o, "about") || !strings.Contains(o, "off") || !strings.Contains(o+e, "Out of credits") ||
+		!strings.Contains(strings.Join(strings.Fields(o+e), " "), until) || !strings.Contains(o+e, "Buy credits") {
 		t.Fatalf("out of credits: %d %s %s", code, o, e)
+	}
+	// everything is deleted already: no date
+	f.on(get, map[string]any{"balance_minor": -41250, "state": "exhausted", "runway_hours": -1, "delete_at": 0})
+	if code, o, e := p.dcloud(true, "", "credits"); code != 0 || !strings.Contains(o+e, "Out of credits.") || strings.Contains(o+e, "deleted") {
+		t.Fatalf("out of credits, no date: %d %s %s", code, o, e)
 	}
 
 	f.on(put, map[string]any{"status": "applied", "low_credit_warning_minor": 100000, "state": "active"})
