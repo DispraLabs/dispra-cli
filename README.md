@@ -1,6 +1,6 @@
 # dcloud
 
-The Dispra Cloud CLI, for people and for AI agents (Claude Code, Cursor). Docs: https://docs.dispralabs.com
+The Dispra Cloud CLI, for people and for AI agents (Claude Code, Cursor). Docs: https://dispralabs.com/docs
 
 ## Install
 
