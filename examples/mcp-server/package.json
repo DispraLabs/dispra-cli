@@ -1,0 +1,11 @@
+{
+  "name": "orders-mcp",
+  "type": "module",
+  "engines": { "node": "22" },
+  "scripts": { "start": "node server.js" },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "express": "^5.3.0",
+    "zod": "^4.6.7"
+  }
+}
