@@ -200,12 +200,21 @@ func TestUpgradeReminderLooksUpReleases(t *testing.T) {
 	if u := loadUpdateCheck(); u.Latest != "9.9.9" || u.RemindIn < 4 || u.RemindIn > 6 || time.Since(u.CheckedAt) > time.Minute {
 		t.Errorf("after the first lookup: %+v", u)
 	}
-	// a lookup that fails keeps what is known and isn't tried again at once
+	// a lookup that fails keeps what is known and is tried again after 10 minutes, not at once
 	releaseBase = "http://127.0.0.1:1"
 	saveUpdateCheck(updateCheck{CheckedAt: time.Now().Add(-7 * time.Hour), Latest: "0.3.0"})
 	upgradeReminder(env, "status", &w)()
-	if u := loadUpdateCheck(); u.Latest != "0.3.0" || time.Since(u.CheckedAt) > time.Minute {
+	if u := loadUpdateCheck(); u.Latest != "0.3.0" || (updateCheckEvery-time.Since(u.CheckedAt)-updateRetryAfter).Abs() > time.Minute {
 		t.Errorf("after a failed lookup: %+v", u)
+	}
+	// a release that came out after the last lookup is found within the hour
+	releaseBase = srv.URL
+	for age, want := range map[time.Duration]string{50 * time.Minute: "0.2.8", 61 * time.Minute: "9.9.9"} {
+		saveUpdateCheck(updateCheck{CheckedAt: time.Now().Add(-age), Latest: "0.2.8"})
+		upgradeReminder(env, "status", &w)()
+		if u := loadUpdateCheck(); u.Latest != want {
+			t.Errorf("last lookup %s ago: %+v, want %s", age, u, want)
+		}
 	}
 }
 

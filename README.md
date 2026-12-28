@@ -32,7 +32,7 @@ Or download the zip from the [latest release](https://github.com/DispraLabs/disp
 
 Upgrade with `dcloud upgrade` (the latest release) or `dcloud upgrade 1.0.1` (a given version): it downloads the release for your
 system, checks it against `checksums.txt` and replaces itself. A Homebrew install says to run `brew upgrade dcloud` instead.
-`dcloud upgrade --check` only says whether a newer version exists. Every few hours dcloud checks for a new release in the
+`dcloud upgrade --check` only says whether a newer version exists. Once an hour at most, dcloud checks for a new release in the
 background. When there is one, a line after every 5 to 7 commands reminds you, in a terminal only; never with `--json`, in a pipe, in
 agent mode or CI, or with `DCLOUD_NO_UPDATE_CHECK=1`.
 
