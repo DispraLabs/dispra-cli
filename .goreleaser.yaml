@@ -67,7 +67,7 @@ release:
 
         curl -fsSL https://dispralabs.com/downloads/dcloud-cli.sh | sh
 
-    Then `dcloud login`. Docs: https://docs.dispralabs.com
+    Then `dcloud login`. Docs: https://dispralabs.com/docs
 
 brews:
   - name: dcloud
@@ -78,7 +78,7 @@ brews:
       owner: DispraLabs
       name: homebrew-tap
     directory: Formula
-    homepage: https://docs.dispralabs.com
+    homepage: https://dispralabs.com/docs
     description: Dispra Cloud CLI
     license: Apache-2.0
     install: |

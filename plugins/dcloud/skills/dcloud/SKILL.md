@@ -147,9 +147,9 @@ anyone with deploy access can import into an environment.
 - Don't change the person's sign-in or keys, and don't work around a `key_access_denied` refusal: the key's access is a choice
   they made.
 
-Docs: https://docs.dispralabs.com. To read them, fetch https://docs.dispralabs.com/llms.txt (every page with a summary) and
-the page's markdown by adding `.md` to its address (e.g. https://docs.dispralabs.com/guides/install-the-cli.md). The developer API
-spec is https://docs.dispralabs.com/openapi.json.
+Docs: https://dispralabs.com/docs. To read them, fetch https://dispralabs.com/docs/llms.txt (every page with a summary) and
+the page's markdown by adding `.md` to its address (e.g. https://dispralabs.com/docs/guides/set-up-your-computer.md). The developer API
+spec is https://dispralabs.com/docs/openapi.json.
 
 Keeping dcloud current: `dcloud upgrade --check --json` answers `{current, latest, update_available}`. `dcloud upgrade` (or
 `dcloud upgrade <version>`) installs it; a Homebrew install answers `homebrew_install` with `brew upgrade dcloud` to run instead.
