@@ -4,7 +4,7 @@ package main
 // release's checksums.txt, the same files the install script uses. A Homebrew install is upgraded by Homebrew (brew upgrade dcloud), so
 // upgrade says so instead of replacing a file brew owns.
 //
-// The upgrade reminder: every 6 hours at most, dcloud looks up the latest release beside a command (a 3 s budget) and remembers it in
+// The upgrade reminder: once an hour at most, dcloud looks up the latest release beside a command (a 3 s budget) and remembers it in
 // <config dir>/dcloud/update-check.json. While that release is newer than this dcloud, one quiet line on stderr says so after every 5th to
 // 7th command (a new random count each time). Only for a person at a terminal: never with --json, in a pipe, in agent mode, in CI or with
 // DCLOUD_NO_UPDATE_CHECK=1.
@@ -310,10 +310,13 @@ func newerThan(a, b string) bool {
 
 // ---- the upgrade reminder
 
-const updateCheckEvery = 6 * time.Hour
+const (
+	updateCheckEvery = time.Hour
+	updateRetryAfter = 10 * time.Minute // after a lookup that failed: offline, a command must not wait for it every time
+)
 
 type updateCheck struct {
-	CheckedAt time.Time `json:"checked_at"` // the last lookup, also one that failed: offline, a command must not wait for it every time
+	CheckedAt time.Time `json:"checked_at"` // the last lookup; one that failed counts as older, so the next comes after updateRetryAfter
 	Latest    string    `json:"latest"`
 	RemindIn  int       `json:"remind_in,omitempty"` // commands left until the reminder; 0 when no count has started
 }
@@ -372,14 +375,14 @@ func upgradeReminder(env Env, cmdName string, w io.Writer) func() {
 		before := loadUpdateCheck() // read now: another dcloud may have counted while this command ran
 		u := before
 		if found != nil {
+			u.CheckedAt = time.Now().UTC().Add(updateRetryAfter - updateCheckEvery)
 			select {
 			case v := <-found:
 				if v != "" {
-					u.Latest = v
+					u.Latest, u.CheckedAt = v, time.Now().UTC()
 				}
 			case <-time.After(3 * time.Second):
 			}
-			u.CheckedAt = time.Now().UTC()
 		}
 		remind := false
 		if !newerThan(u.Latest, version) {
